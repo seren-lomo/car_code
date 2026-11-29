@@ -81,7 +81,12 @@ void MX_TIM3_Init(void)
     Error_Handler();
   }
   /* USER CODE BEGIN TIM3_Init 2 */
-  /* Preload the first tray position before either PWM channel is started. */
+  sConfigOC.Pulse = ARM_CLAW_OPEN_COMPARE;
+  if (HAL_TIM_PWM_ConfigChannel(&htim3, &sConfigOC, TIM_CHANNEL_3) != HAL_OK)
+  {
+    Error_Handler();
+  }
+  /* Preload the first tray position before PWM starts. */
   __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_2, ARM_TRAY_FIRST_COMPARE);
 
   /* USER CODE END TIM3_Init 2 */
@@ -125,7 +130,9 @@ void HAL_TIM_MspPostInit(TIM_HandleTypeDef* timHandle)
     HAL_GPIO_Init(GPIOA, &GPIO_InitStruct);
 
   /* USER CODE BEGIN TIM3_MspPostInit 1 */
-
+    __HAL_RCC_GPIOB_CLK_ENABLE();
+    GPIO_InitStruct.Pin = GPIO_PIN_0; /* TIM3_CH3, default mapping */
+    HAL_GPIO_Init(GPIOB, &GPIO_InitStruct);
   /* USER CODE END TIM3_MspPostInit 1 */
   }
 

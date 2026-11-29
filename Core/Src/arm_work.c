@@ -23,7 +23,7 @@
 #if ARM_TRAY_ENABLED
 #define TRAY_CAPACITY 3U
 typedef enum {
-    TRAY_PARK, TRAY_SELECT, TRAY_APPROACH, TRAY_GRIP, TRAY_MOVE_TO_SLOT,
+    TRAY_PARK, TRAY_PICK_LIFT, TRAY_PICK_TURN, TRAY_PICK_LOWER, TRAY_GRIP, TRAY_MOVE_TO_SLOT,
     TRAY_RELEASE, TRAY_ADVANCE, TRAY_COMPLETE,
     TRAY_LOAD_TURN, TRAY_LOAD_REACH, TRAY_LOAD_LOWER, TRAY_LOAD_LIFT, TRAY_LOAD_RETURN
 } TrayAction_t;
@@ -32,11 +32,12 @@ static const TrayAction_t tray_load_actions[]={
     TRAY_LOAD_LIFT,TRAY_LOAD_RETURN,TRAY_COMPLETE
 };
 static const TrayAction_t tray_unload_actions[]={
-    TRAY_PARK,TRAY_SELECT,TRAY_APPROACH,TRAY_GRIP,TRAY_MOVE_TO_SLOT,TRAY_RELEASE,
+    TRAY_PICK_LIFT,TRAY_PICK_TURN,TRAY_PICK_LOWER,TRAY_GRIP,TRAY_MOVE_TO_SLOT,TRAY_RELEASE,
     TRAY_PARK,TRAY_ADVANCE,TRAY_COMPLETE
 };
 static const TrayAction_t *tray_actions;
 static uint8_t tray_step, tray_count, tray_head, tray_index, tray_pwm_started;
+static uint8_t tray_index_pick, tray_turn_started;
 static uint8_t tray_waiting, tray_uncertain, claw_holding, destination_slot, destination_mask;
 static uint32_t tray_wait_at, tray_index_at, tray_turn_tx_before;
 static int32_t destination_pose[3];
@@ -61,7 +62,10 @@ static ArmPlanStep_t plan_steps[5];
 static int32_t aligned_z;
 static uint32_t plan_done_state, claw_closed_at;
 static uint8_t grip_abort_pending;
-enum {ALIGN_YAW_CLEARANCE, ALIGN_YAW_MICRO, ALIGN_YAW_MATERIAL, ALIGN_YAW_TRAY_RETURN};
+enum {
+    ALIGN_YAW_CLEARANCE, ALIGN_YAW_MICRO, ALIGN_YAW_MATERIAL,
+    ALIGN_YAW_TRAY_RETURN, ALIGN_YAW_TRAY_PICK, ALIGN_YAW_PROCESSING_PARK
+};
 static uint8_t plan_align_yaw;
 static uint16_t event_sequence;
 
@@ -85,22 +89,35 @@ static uint8_t processing_work(void)
     return arm_work_status.work_id==ROUTE_WORK_PROCESSING_1 ||
         arm_work_status.work_id==ROUTE_WORK_PROCESSING_2;
 }
+static int32_t tray_yaw_target(void)
+{
+    return processing_work() ? ARM_PROCESSING_TRAY_YAW_CDEG : ARM_TRAY_YAW_CDEG;
+}
 static uint8_t tray_loading_work(void)
 {
     return material_work() || (processing_work() && placed_count==TRAY_CAPACITY && reloaded_count<placed_count);
 }
 #endif
 
-static void claw_open(void)
+static void claw_set_compare(uint16_t compare)
 {
-    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, ARM_CLAW_OPEN_COMPARE);
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, compare);
+    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_3, compare);
+}
+static void claw_open_to(uint16_t compare)
+{
+    claw_set_compare(compare);
 #if ARM_TRAY_ENABLED
     claw_holding=0U;
 #endif
 }
+static void claw_open(void)
+{
+    claw_open_to(ARM_CLAW_OPEN_COMPARE);
+}
 static void claw_close(void)
 {
-    __HAL_TIM_SET_COMPARE(&htim3, TIM_CHANNEL_1, ARM_CLAW_CLOSED_COMPARE);
+    claw_set_compare(ARM_CLAW_CLOSED_COMPARE);
 #if ARM_TRAY_ENABLED
     claw_holding=1U;
 #endif
@@ -123,7 +140,8 @@ static uint8_t origins(void)
 }
 static uint8_t axis_target_ok(uint8_t axis,int32_t value)
 {
-    return value>=arm_motor_config[axis].min_cdeg && value<=arm_motor_config[axis].max_cdeg;
+    return value>=arm_motor_config[axis].min_cdeg && value<=arm_motor_config[axis].max_cdeg &&
+        (axis!=ARM_Z || value<=ARM_Z_MAX_CDEG);
 }
 static uint8_t pose_ok(uint8_t axis,int32_t value)
 {
@@ -212,12 +230,16 @@ HAL_StatusTypeDef ArmWork_Init(void)
     }
     arm_motor_config[ARM_Z].rpm=ARM_Z_RPM;
     arm_motor_config[ARM_Z].min_cdeg=ARM_Z_MIN_CDEG; arm_motor_config[ARM_Z].max_cdeg=ARM_Z_MAX_CDEG;
+#if ARM_TRAY_ENABLED && ARM_PROCESSING_PARK_Z_CDEG > ARM_Z_MAX_CDEG
+    arm_motor_config[ARM_Z].max_cdeg=ARM_PROCESSING_PARK_Z_CDEG;
+#endif
     arm_motor_config[ARM_YAW].rpm=ARM_YAW_RPM;
     arm_motor_config[ARM_YAW].min_cdeg=ARM_YAW_MIN_CDEG; arm_motor_config[ARM_YAW].max_cdeg=ARM_YAW_TRAVEL_MAX_CDEG;
     arm_motor_config[ARM_REACH].rpm=ARM_REACH_RPM;
     arm_motor_config[ARM_REACH].min_cdeg=ARM_REACH_MIN_CDEG; arm_motor_config[ARM_REACH].max_cdeg=ARM_REACH_MAX_CDEG;
     claw_open();
-    if (HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1) != HAL_OK) return HAL_ERROR;
+    if (HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_1) != HAL_OK ||
+        HAL_TIM_PWM_Start(&htim3, TIM_CHANNEL_3) != HAL_OK) return HAL_ERROR;
     return ArmCAN_Init();
 }
 static void start_plan(uint32_t after)
@@ -272,7 +294,7 @@ static uint8_t parallel_retract_ok(void)
     return ARM_PARALLEL_RETRACT_ENABLE &&
         arm_motor_status[ARM_Z].position_cdeg>=ARM_PARALLEL_RETRACT_MIN_Z_CDEG;
 }
-static uint8_t full_pose_plan(const int32_t *pose,uint32_t after,uint8_t move_final_z)
+static uint8_t pose_plan(const int32_t *pose,uint32_t after)
 {
     uint8_t i,move_clear_reach=1U;
     if(!clearance_ok()) return 0U;
@@ -295,14 +317,9 @@ static uint8_t full_pose_plan(const int32_t *pose,uint32_t after,uint8_t move_fi
         if(move_clear_reach) plan_axis(ARM_REACH,ARM_CLEAR_REACH_CDEG);
     }
     plan_axis(ARM_YAW,pose[ARM_YAW]);
-    if(move_final_z || pose[ARM_Z]!=ARM_CLEAR_Z_CDEG) plan_linear_axes(pose[ARM_Z],pose[ARM_REACH]);
-    else plan_axis(ARM_REACH,pose[ARM_REACH]);
+    plan_linear_axes(pose[ARM_Z],pose[ARM_REACH]);
     for(i=0U;i<ARM_AXIS_COUNT;i++) arm_work_status.target_cdeg[i]=pose[i];
     return 1U;
-}
-static uint8_t pose_plan(const int32_t *pose,uint32_t after)
-{
-    return full_pose_plan(pose,after,1U);
 }
 static int64_t distance_cdeg(int32_t a,int32_t b)
 {
@@ -404,7 +421,7 @@ static uint8_t tray_slot_at_tail(void)
 }
 static uint8_t tray_pose_ok(int32_t z)
 {
-    return clearance_ok() && pose_ok(ARM_Z,z) && axis_target_ok(ARM_YAW,ARM_TRAY_YAW_CDEG) &&
+    return clearance_ok() && pose_ok(ARM_Z,z) && axis_target_ok(ARM_YAW,tray_yaw_target()) &&
         pose_ok(ARM_REACH,ARM_TRAY_REACH_CDEG) && pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
 }
 static void tray_begin(const TrayAction_t *actions, ArmWorkState_t next_state)
@@ -418,41 +435,91 @@ static void tray_wait(void)
     tray_wait_at=HAL_GetTick();
     tray_waiting=1U;
 }
-static uint8_t tray_set_index(uint8_t index)
+static uint8_t tray_index_matches(uint8_t index,uint8_t picking)
+{
+    return tray_index==index && tray_index_pick==picking;
+}
+static uint8_t tray_set_index(uint8_t index,uint8_t picking)
 {
     const uint16_t compare[TRAY_CAPACITY]={ARM_TRAY_FIRST_COMPARE,ARM_TRAY_SECOND_COMPARE,ARM_TRAY_THIRD_COMPARE};
-    __HAL_TIM_SET_COMPARE(&htim3,TIM_CHANNEL_2,compare[index]);
+    __HAL_TIM_SET_COMPARE(&htim3,TIM_CHANNEL_2,compare[index]+(picking ? ARM_TRAY_PICK_COMPARE_OFFSET : 0U));
     if(!tray_pwm_started && HAL_TIM_PWM_Start(&htim3,TIM_CHANNEL_2)!=HAL_OK) {
         fail(ARM_WORK_TRAY_PWM,255U);return 0U;
     }
     tray_pwm_started=1U;
     tray_index=index;
+    tray_index_pick=picking;
     tray_index_at=HAL_GetTick();
     return 1U;
 }
-static void tray_select(uint8_t index)
+static uint8_t tray_park(void)
 {
-    if(tray_index==index) {tray_step++;return;}
-    /* Unloading rotates the tray from the transport pose. */
-    if(!ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) ||
+    if(!processing_work()) return transport_plan(arm_work_status.state);
+    if(!clearance_ok() || !pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) ||
+       ARM_PROCESSING_PARK_Z_CDEG>arm_motor_config[ARM_Z].max_cdeg ||
+       ARM_PROCESSING_PARK_Z_CDEG<ARM_CLEAR_Z_CDEG) return 0U;
+
+    start_plan(ARM_WORK_TRAY_UNLOADING);
+    plan_align_yaw=ALIGN_YAW_PROCESSING_PARK;
+    plan_axis(ARM_Z,ARM_PROCESSING_PARK_Z_CDEG);
+    plan_axis(ARM_REACH,ARM_CLEAR_REACH_CDEG);
+    plan_axis(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
+    arm_work_status.target_cdeg[ARM_Z]=ARM_PROCESSING_PARK_Z_CDEG;
+    arm_work_status.target_cdeg[ARM_REACH]=ARM_CLEAR_REACH_CDEG;
+    arm_work_status.target_cdeg[ARM_YAW]=ARM_TRANSPORT_YAW_CDEG;
+    return 1U;
+}
+static void tray_home(void)
+{
+    const int32_t park_z=processing_work() ? ARM_PROCESSING_PARK_Z_CDEG : ARM_CLEAR_Z_CDEG;
+    if(tray_index_matches(0U,0U)) {tray_step++;return;}
+    /* Return to the loading index after the last item, in the transport pose. */
+    if(!ArmCAN_PositionWithinTolerance(ARM_Z,park_z) ||
        !ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) ||
        !ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_CLEAR_REACH_CDEG)) {
         fail(ARM_WORK_POSE,255U);return;
     }
-    if(tray_set_index(index)) tray_wait();
+    if(tray_set_index(0U,0U)) tray_wait();
 }
-static void tray_load_move(uint8_t axis,int32_t target)
+static void tray_move_axis(uint8_t axis,int32_t target)
 {
-    start_plan(ARM_WORK_TRAY_LOADING);
+    start_plan(arm_work_status.state);
     plan_axis(axis,target);
     arm_work_status.target_cdeg[axis]=target;
+}
+static void tray_prepare_turn(void)
+{
+    tray_turn_started=0U;
+    tray_turn_tx_before=arm_can_diag[ARM_YAW].tx_completed;
+}
+static uint8_t tray_start_turn_servos(void)
+{
+    const uint8_t picking=(uint8_t)(tray_actions==tray_unload_actions);
+    const uint8_t index=picking ? tray_head : tray_slot_at_tail();
+    if(!ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) || (!picking && !yaw_clear_now())) {
+        fail(ARM_WORK_POSE,ARM_YAW);return 0U;
+    }
+    if(!tray_index_matches(index,picking) && !tray_set_index(index,picking)) return 0U;
+    if(picking) claw_open_to(ARM_TRAY_CLAW_OPEN_COMPARE);
+    tray_turn_started=1U;
+    return 1U;
+}
+static uint8_t tray_pick_turn_ok(void)
+{
+    const int32_t reach=arm_motor_status[ARM_REACH].position_cdeg;
+    const int32_t reach_max=arm_motor_config[ARM_REACH].max_cdeg;
+    return arm_work_status.state==ARM_WORK_TRAY_UNLOADING &&
+        ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) &&
+        ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) &&
+        (reach>=ARM_TRAY_REACH_CDEG || ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_TRAY_REACH_CDEG)) &&
+        (reach<=reach_max || ArmCAN_PositionWithinTolerance(ARM_REACH,reach_max));
 }
 static uint8_t tray_return_yaw_ok(void)
 {
     return arm_work_status.state==ARM_WORK_TRAY_LOADING && clearance_ok() &&
         pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) &&
         ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) &&
-        ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRAY_YAW_CDEG) &&
+        ArmCAN_PositionWithinTolerance(ARM_YAW,tray_yaw_target()) &&
         ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_TRAY_REACH_CDEG);
 }
 static void tray_task(void)
@@ -480,19 +547,21 @@ static void tray_task(void)
     }
     switch(action) {
     case TRAY_LOAD_TURN:
-        tray_turn_tx_before=arm_can_diag[ARM_YAW].tx_completed;
-        tray_load_move(ARM_YAW,ARM_TRAY_YAW_CDEG);
+        tray_prepare_turn();
+        tray_move_axis(ARM_YAW,tray_yaw_target());
         break;
     case TRAY_LOAD_REACH:
-        if(tray_index!=tray_slot_at_tail()) {fail(ARM_WORK_TRAY_PWM,255U);return;}
+        if(!tray_turn_started || !tray_index_matches(tray_slot_at_tail(),0U)) {
+            fail(ARM_WORK_TRAY_PWM,255U);return;
+        }
         if((uint32_t)(HAL_GetTick()-tray_index_at)<ARM_TRAY_SETTLE_MS) return;
-        tray_load_move(ARM_REACH,ARM_TRAY_REACH_CDEG);
+        tray_move_axis(ARM_REACH,ARM_TRAY_REACH_CDEG);
         break;
     case TRAY_LOAD_LOWER:
-        tray_load_move(ARM_Z,ARM_TRAY_PLACE_Z_CDEG);
+        tray_move_axis(ARM_Z,ARM_TRAY_PLACE_Z_CDEG);
         break;
     case TRAY_LOAD_LIFT:
-        tray_load_move(ARM_Z,ARM_CLEAR_Z_CDEG);
+        tray_move_axis(ARM_Z,ARM_CLEAR_Z_CDEG);
         break;
     case TRAY_LOAD_RETURN: {
         const int32_t pose[ARM_AXIS_COUNT]={ARM_CLEAR_Z_CDEG,ARM_TRANSPORT_YAW_CDEG,ARM_CLEAR_REACH_CDEG};
@@ -504,21 +573,41 @@ static void tray_task(void)
         break;
     }
     case TRAY_PARK:
-        if(!transport_plan(arm_work_status.state)) {fail(ARM_WORK_POSE,255U);return;}
+        if(!tray_park()) {fail(ARM_WORK_POSE,255U);return;}
         break;
-    case TRAY_APPROACH: {
-        int32_t pose[3]={ARM_TRAY_PICK_Z_CDEG,ARM_TRAY_YAW_CDEG,ARM_TRAY_REACH_CDEG};
-        /* Stay at the upper clearance height during the final reach into the tray. */
-        if(!full_pose_plan(pose,arm_work_status.state,0U)) {fail(ARM_WORK_POSE,255U);return;}
+    case TRAY_PICK_LIFT:
+        if(!ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG))
+            tray_move_axis(ARM_Z,ARM_CLEAR_Z_CDEG);
+        break;
+    case TRAY_PICK_TURN: {
+        const int32_t pose[ARM_AXIS_COUNT]={ARM_CLEAR_Z_CDEG,tray_yaw_target(),ARM_TRAY_REACH_CDEG};
+        tray_prepare_turn();
+        start_plan(ARM_WORK_TRAY_UNLOADING);
+        plan_pose_axes(AXIS_BIT(ARM_YAW)|AXIS_BIT(ARM_REACH),pose);
+        plan_align_yaw=ALIGN_YAW_TRAY_PICK;
+        arm_work_status.target_cdeg[ARM_Z]=pose[ARM_Z];
+        arm_work_status.target_cdeg[ARM_YAW]=pose[ARM_YAW];
+        arm_work_status.target_cdeg[ARM_REACH]=pose[ARM_REACH];
         break;
     }
+    case TRAY_PICK_LOWER:
+        if(!ArmCAN_PositionWithinTolerance(ARM_YAW,tray_yaw_target())) {
+            fail(ARM_WORK_POSE,ARM_YAW);return;
+        }
+        if(!ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_TRAY_REACH_CDEG)) {
+            fail(ARM_WORK_POSE,ARM_REACH);return;
+        }
+        if(!tray_turn_started || !tray_index_matches(tray_head,1U)) {
+            fail(ARM_WORK_TRAY_PWM,255U);return;
+        }
+        if((uint32_t)(HAL_GetTick()-tray_index_at)<ARM_TRAY_SETTLE_MS) return;
+        tray_move_axis(ARM_Z,ARM_TRAY_PICK_Z_CDEG);
+        break;
     case TRAY_MOVE_TO_SLOT:
         if(!pose_plan(destination_pose,arm_work_status.state)) {fail(ARM_WORK_POSE,255U);return;}
         break;
-    case TRAY_SELECT:
-        tray_select(tray_head);return;
     case TRAY_ADVANCE:
-        if(!tray_count) {tray_select(0U);return;}
+        if(!tray_count) {tray_home();return;}
         break;
     case TRAY_GRIP:
         claw_close();tray_wait();return;
@@ -801,7 +890,8 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
     } else if(opcode==CMD_PICK || opcode==CMD_TRAY_RELOAD_PICK) {
         int32_t lift_z;
         const int32_t z_min = arm_motor_config[ARM_Z].min_cdeg;
-        const int32_t z_max = arm_motor_config[ARM_Z].max_cdeg;
+        const int32_t z_max = arm_motor_config[ARM_Z].max_cdeg<ARM_Z_MAX_CDEG ?
+            arm_motor_config[ARM_Z].max_cdeg : ARM_Z_MAX_CDEG;
         const uint16_t tolerance = arm_motor_config[ARM_Z].tolerance_cdeg;
         if(arm_work_status.state!=ARM_WORK_ALIGNED || !reference ||
            reference!=arm_work_status.aligned_command_id) return ROUTE_BAD_STATE;
@@ -971,13 +1061,11 @@ void ArmWork_Task(void)
         uint8_t busy=0U;
 #if ARM_TRAY_ENABLED
         /* Start the PWM in the same task pass that transmits the outbound yaw move. */
-        if(tray_actions==tray_load_actions && tray_actions[tray_step]==TRAY_LOAD_REACH &&
-           tray_index!=tray_slot_at_tail() && arm_can_diag[ARM_YAW].tx_completed!=tray_turn_tx_before &&
+        if(tray_actions && !tray_turn_started &&
+           (tray_actions[tray_step]==TRAY_LOAD_REACH || tray_actions[tray_step]==TRAY_PICK_LOWER) &&
+           arm_can_diag[ARM_YAW].tx_completed!=tray_turn_tx_before &&
            arm_can_diag[ARM_YAW].tx_raw[1]==0xFDU && arm_can_diag[ARM_YAW].last_hal_status==(uint32_t)HAL_OK) {
-            if(!ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) || !yaw_clear_now()) {
-                fail(ARM_WORK_POSE,ARM_YAW);return;
-            }
-            if(!tray_set_index(tray_slot_at_tail())) return;
+            if(!tray_start_turn_servos()) return;
         }
 #endif
         step=&plan_steps[plan_index];
@@ -1002,8 +1090,13 @@ void ArmWork_Task(void)
         if(axis==ARM_YAW) {
             uint8_t allowed;
 #if ARM_TRAY_ENABLED
-            if(plan_align_yaw==ALIGN_YAW_TRAY_RETURN)
+            if(plan_align_yaw==ALIGN_YAW_PROCESSING_PARK)
+                allowed=step->target[axis]==ARM_TRANSPORT_YAW_CDEG && yaw_clear_now() &&
+                    ArmCAN_PositionWithinTolerance(ARM_Z,ARM_PROCESSING_PARK_Z_CDEG);
+            else if(plan_align_yaw==ALIGN_YAW_TRAY_RETURN)
                 allowed=step->target[axis]==ARM_TRANSPORT_YAW_CDEG && tray_return_yaw_ok();
+            else if(plan_align_yaw==ALIGN_YAW_TRAY_PICK)
+                allowed=step->target[axis]==tray_yaw_target() && tray_pick_turn_ok();
             else if(tray_actions && !ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG)) allowed=0U;
             else
 #endif

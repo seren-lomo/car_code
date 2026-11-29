@@ -28,7 +28,7 @@
 #define ARM_ACCELERATION         200U
 #define ARM_TOLERANCE_CDEG       50U
 #define ARM_Z_MIN_CDEG          (-130500L) /* 145 mm * 900 cdeg/mm */
-#define ARM_Z_MAX_CDEG           0L /* origin = uppermost; +Z goes up */
+#define ARM_Z_MAX_CDEG           0L /* normal command limit at the recorded origin */
 #define ARM_YAW_MIN_CDEG        (-27000L)//30度行程，90度为27000
 #define ARM_YAW_MAX_CDEG         27000L /* normal work yaw: +90 degrees at 3:1 */
 #define ARM_REACH_MIN_CDEG      (-38196L) /* floor(120 mm * 36000 / 113.1) */
@@ -40,8 +40,9 @@
 #define ARM_PICK_DROP_CDEG       59450L /* 100 mm down at 40 mm/motor turn *///1mm 900抓取下降距离
 #define ARM_Z_DOWN_SIGN         (-1L) /* measured: negative Z goes down */
 
-/* PA6 / TIM3_CH1: 10 us per count with a 20 ms period. */
+/* Claw PWM on TIM3_CH1 (PA6) and TIM3_CH3 (PB0). */
 #define ARM_CLAW_OPEN_COMPARE    50U
+#define ARM_TRAY_CLAW_OPEN_COMPARE 148U//舵机少转
 #define ARM_CLAW_CLOSED_COMPARE  170U
 #define ARM_CLAW_CLOSE_MS        500U
 
@@ -53,6 +54,7 @@
  * Before yaw: reach the clearance pose. After yaw: approach the target pose.
  */
 #define ARM_CLEAR_Z_CDEG         0L
+#define ARM_PROCESSING_PARK_Z_CDEG 1800L /* 4 mm above the recorded origin 1mm  900粗加工区放料后的 Z 抬升改 */
 #define ARM_CLEAR_REACH_CDEG    (-19098L) /* 60 mm * 36000 / 113.1, rounded *///转yaw前退的距离
 #define ARM_YAW_MIN_Z_CDEG      (-94500L) /* maximum 105 mm down while yaw rotates */
 /* Below this height, lift before withdrawing to avoid nearby material. */
@@ -81,17 +83,22 @@
 #define ARM_TRAY_FIRST_COMPARE   50U
 #define ARM_TRAY_SECOND_COMPARE  150U
 #define ARM_TRAY_THIRD_COMPARE   250U
+#define ARM_TRAY_PICK_COMPARE_OFFSET 24U /* about 20 degrees counterclockwise 舵盘多转*/
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
 #define ARM_CLAW_RELEASE_MS      200U
 #define ARM_TRAY_UNLOAD_RELEASE_MS 500U
 #define ARM_TRAY_REACH_CDEG      (-33421L) /* 110 mm back at 113.1 mm per turn *///转yaw后退的距离
-#define ARM_TRAY_YAW_CDEG        43500L    /* +120 degrees at the arm, 3:1 reduction  1度300  44100*/
+#define ARM_TRAY_YAW_CDEG        43500L /* material and storage, motor cdeg 原料去yaw*/
+#ifndef ARM_PROCESSING_TRAY_YAW_CDEG
+#define ARM_PROCESSING_TRAY_YAW_CDEG 45000L /* processing, motor cdeg 粗加工区yaw 实际角度*300*/
+#endif
 #define ARM_TRAY_PLACE_Z_CDEG    (-5400L)  /* release 6 mm below the upper origin */
-#define ARM_TRAY_PICK_Z_CDEG     0L        /* grip at the upper origin */
+#define ARM_TRAY_PICK_Z_CDEG     (-20700L) /* pickup height from the upper origin *///舵盘抓下降距离900-1mm
 #if ARM_TRAY_ENABLED
 /* Only the fixed tray approach uses this extended positive yaw range. */
-#define ARM_YAW_TRAVEL_MAX_CDEG  45000L
+#define ARM_YAW_TRAVEL_MAX_CDEG  49000L
 #if ARM_TRAY_YAW_CDEG <= 0 || ARM_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
+    ARM_PROCESSING_TRAY_YAW_CDEG <= 0 || ARM_PROCESSING_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_TRAY_REACH_CDEG < ARM_REACH_MIN_CDEG || ARM_TRAY_REACH_CDEG > ARM_REACH_MAX_CDEG || \
     ARM_TRAY_PLACE_Z_CDEG < ARM_Z_MIN_CDEG || ARM_TRAY_PLACE_Z_CDEG > ARM_Z_MAX_CDEG || \
     ARM_TRAY_PICK_Z_CDEG < ARM_Z_MIN_CDEG || ARM_TRAY_PICK_Z_CDEG > ARM_Z_MAX_CDEG

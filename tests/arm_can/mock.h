@@ -10,6 +10,7 @@ typedef struct {uint32_t unused;} UART_HandleTypeDef; /* Pi protocol declaration
 typedef struct {uint32_t unused;} TIM_HandleTypeDef;
 #define TIM_CHANNEL_1 0U
 #define TIM_CHANNEL_2 4U
+#define TIM_CHANNEL_3 8U
 void mock_tim_set_compare(TIM_HandleTypeDef *,uint32_t,uint32_t);
 #define __HAL_TIM_SET_COMPARE(timer,channel,value) mock_tim_set_compare(timer,channel,value)
 HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *,uint32_t);
