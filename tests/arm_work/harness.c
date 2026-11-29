@@ -14,6 +14,7 @@ static uint32_t load_yaw_at,load_yaw_done_at,load_reach_at,load_release_at,load_
 static uint32_t pick_yaw_at,pick_lower_count,pick_retract_overlap_ticks,pick_open_count;
 static uint32_t pick_start_reach_moves,pick_sweep_overlap_ticks;
 static uint32_t processing_park_yaw_count;
+static uint8_t simulate_processing_z_ceiling;
 static int32_t placed_z[6], placed_yaw[6], placed_reach[6];
 static uint32_t placements;
 static uint8_t processing_station(uint16_t work)
@@ -92,10 +93,12 @@ HAL_StatusTypeDef HAL_TIM_PWM_Start(TIM_HandleTypeDef *timer,uint32_t channel)
 {
 #if ARM_TRAY_ENABLED
     if(timer==&htim3 && channel==TIM_CHANNEL_2) {
+        const int32_t first_pick_trim=(int32_t)ARM_TRAY_PICK_COMPARE_OFFSET+
+            ARM_TRAY_FIRST_PICK_EXTRA_COMPARE;
+        const uint32_t expected=(uint32_t)((int32_t)ARM_TRAY_FIRST_COMPARE+
+            (tray_pick_target()?first_pick_trim:0L));
         tray_pwm_starts++;
-        return tray_pwm_writes==1 &&
-            tray_pwm_log[0]==ARM_TRAY_FIRST_COMPARE+(tray_pick_target()?ARM_TRAY_PICK_COMPARE_OFFSET:0U)
-            ? HAL_OK : HAL_ERROR;
+        return tray_pwm_writes==1 && tray_pwm_log[0]==expected ? HAL_OK : HAL_ERROR;
     }
 #endif
     return timer==&htim3 &&
@@ -190,13 +193,17 @@ void can_SendCmd(volatile uint8_t *f,uint8_t n)
             pick_sweep=(uint8_t)(i!=ARM_Z);
             if(i==ARM_REACH) {
                 if(!ArmCAN_AxisBusy(ARM_YAW) || ArmCAN_AxisBusy(ARM_Z) ||
-                   !ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) ||
+                   !ArmCAN_PositionWithinTolerance(ARM_Z,0L) ||
+                   !ArmCAN_PositionWithinTolerance(ARM_REACH,0L) ||
                    arm_motor_status[i].target_counts-arm_motor_status[i].origin_counts!=
                        ARM_TRAY_REACH_CDEG*65536LL/36000) tray_timing_errors++;
             } else if(i==ARM_YAW) {
                 pick_yaw_at=tick;
+                pick_start_reach_moves=axis_moves[ARM_REACH];
                 if(!ArmCAN_AxisBusy(ARM_REACH) || ArmCAN_AxisBusy(ARM_Z) ||
-                   !ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG)) tray_timing_errors++;
+                   !ArmCAN_PositionWithinTolerance(ARM_Z,0L) ||
+                   !ArmCAN_PositionWithinTolerance(ARM_YAW,0L) ||
+                   !ArmCAN_PositionWithinTolerance(ARM_REACH,0L)) tray_timing_errors++;
             } else {
                 pick_lower_count++;
                 if(ArmCAN_AxisBusy(ARM_REACH) || ArmCAN_AxisBusy(ARM_YAW) ||
@@ -209,6 +216,7 @@ void can_SendCmd(volatile uint8_t *f,uint8_t n)
         if(i==ARM_Z) tray_z_moves++;
         if(i==ARM_YAW && arm_work_status.state==ARM_WORK_TRAY_UNLOADING &&
            processing_station(arm_work_status.work_id) &&
+           arm_work_status.target_cdeg[ARM_YAW]==ARM_TRANSPORT_YAW_CDEG &&
            arm_work_status.target_cdeg[ARM_Z]==ARM_PROCESSING_PARK_Z_CDEG) {
             processing_park_yaw_count++;
             if(ArmCAN_AxisBusy(ARM_Z) ||
@@ -243,6 +251,13 @@ void can_SendCmd(volatile uint8_t *f,uint8_t n)
         rpm=((uint32_t)f[3]<<8)|f[4];
         motion_counts_per_tick[i]=(int32_t)((rpm*65536U+59999U)/60000U);
         target[i]=pos[i]+(f[2]?-1:1)*(int32_t)(pulses*65536U/3200U);moving[i]=1;
+#if ARM_TRAY_ENABLED
+        if(simulate_processing_z_ceiling && i==ARM_Z) {
+            /* Reproduce the latest logged stop at +924 cdeg relative to the origin. */
+            const int32_t ceiling=arm_motor_status[i].origin_counts+1683;
+            if(target[i]>ceiling) target[i]=ceiling;
+        }
+#endif
         if(reproduce_reach_clearance && i==ARM_REACH &&
            arm_motor_status[i].target_counts-arm_motor_status[i].origin_counts==ARM_CLEAR_REACH_CDEG*65536LL/36000) {
             /* Recorded feedback: -34866 encoder counts relative to origin = -19152 cdeg. */
@@ -985,9 +1000,20 @@ static RouteResult_t tray_command(uint32_t id,uint8_t opcode,uint8_t slot,int32_
 }
 static RouteResult_t tray_place_command(uint32_t id,uint8_t slot,int32_t z,int32_t yaw,int32_t reach)
 {
-    if(arm_work_status.state==ARM_WORK_WAIT_VISION || arm_work_status.state==ARM_WORK_PLACED)
-        pick_start_reach_moves=axis_moves[ARM_REACH];
     return tray_command(id,7U,slot,z,yaw,reach,0U);
+}
+static uint8_t at_tray_place_end(uint16_t work,uint8_t remaining)
+{
+    const int32_t park_z=remaining ? 0L : (processing_station(work) ?
+        ARM_PROCESSING_PARK_Z_CDEG : ARM_CLEAR_Z_CDEG);
+    const int32_t park_reach=remaining ? 0L : ARM_CLEAR_REACH_CDEG;
+    const int32_t park_yaw=remaining ? 0L : ARM_TRANSPORT_YAW_CDEG;
+    return arm_work_status.target_cdeg[ARM_Z]==park_z &&
+        arm_work_status.target_cdeg[ARM_YAW]==park_yaw &&
+        arm_work_status.target_cdeg[ARM_REACH]==park_reach &&
+        ArmCAN_PositionWithinTolerance(ARM_Z,park_z) &&
+        ArmCAN_PositionWithinTolerance(ARM_YAW,park_yaw) &&
+        ArmCAN_PositionWithinTolerance(ARM_REACH,park_reach);
 }
 static uint8_t close_tray_station(uint32_t id)
 {
@@ -1003,7 +1029,11 @@ static int prefilled_tray_case(uint32_t test)
     const uint16_t work=test==126 ? ROUTE_WORK_PROCESSING_1 :
         (test==127 ? ROUTE_WORK_STORAGE_1 : ROUTE_WORK_STORAGE_2);
 #if ARM_VISION_TEST_MODE
-    uint8_t slot;
+    const uint8_t processing_slots[]={2U,3U,1U};
+    const int32_t processing_yaw[]={-586,14775,-14561};
+    const int32_t processing_reach[]={-25990,-3181,667};
+    const uint8_t count=(uint8_t)sizeof(processing_slots);
+    uint8_t i;
     CHECK(test_command(1,work,1,6,0,0,0,0)==ROUTE_BAD_STATE,1260);
     CHECK(home() && !report_bytes[30],1261);
     CHECK(open_tray_station(1,work) && !tray_pwm_writes &&
@@ -1013,15 +1043,30 @@ static int prefilled_tray_case(uint32_t test)
         return 0;
     }
     CHECK(report_bytes[30]==3U,1264);
-    CHECK(tray_place_command(2,1,ARM_PROCESSING_PARK_Z_CDEG,0,0)==ROUTE_BAD_VALUE,1270);
-    for(slot=1U;slot<=3U;slot++) {
-        const int32_t park_z=processing_station(work) ? ARM_PROCESSING_PARK_Z_CDEG : ARM_CLEAR_Z_CDEG;
-        CHECK(tray_place_command(slot+1U,slot,-1000,600,-3200)==ROUTE_OK &&
-              until(ARM_WORK_PLACED) && report_bytes[30]==3U-slot,1265);
-        CHECK(arm_work_status.target_cdeg[ARM_Z]==park_z &&
-              ArmCAN_PositionWithinTolerance(ARM_Z,park_z),1271);
+    simulate_processing_z_ceiling=processing_station(work);
+    CHECK(tray_place_command(2,1,ARM_Z_MAX_CDEG+1L,0,0)==ROUTE_BAD_VALUE,1270);
+    CHECK(tray_place_command(2,1,-1000,0,ARM_REACH_MAX_CDEG+
+          (processing_station(work) ? ARM_PROCESSING_PLACE_REACH_CLAMP_CDEG+1L : 667L))==ROUTE_BAD_VALUE,1276);
+    for(i=0U;i<count;i++) {
+        const uint8_t processing=processing_station(work);
+        const uint8_t slot=processing ? processing_slots[i] : (uint8_t)(i+1U);
+        const int32_t z=processing ? -127800 : -1000;
+        const int32_t yaw=processing ? processing_yaw[i] : 600;
+        const int32_t reach=processing ? processing_reach[i] : -3200;
+        const uint8_t remaining=(uint8_t)(count-i-1U);
+        CHECK(tray_place_command(i+2U,slot,z,yaw,reach)==ROUTE_OK,1265);
+        if(remaining) CHECK(tray_place_command(i+3U,slot,-1000,600,-3200)==ROUTE_BAD_STATE,1273);
+        CHECK(until(ARM_WORK_PLACED) && report_bytes[30]==remaining &&
+              report_bytes[31]==slot,1265);
+        CHECK(at_tray_place_end(work,remaining),1271);
+        if(processing && !remaining) {
+            CHECK(placed_reach[i]>=-60 && placed_reach[i]<=60 &&
+                  placed_z[i]>=z-60 && placed_z[i]<=z+60 &&
+                  placed_yaw[i]>=yaw-60 && placed_yaw[i]<=yaw+60,1274);
+            CHECK(tray_place_command(i+2U,slot,z,yaw,reach)==ROUTE_OK && placements==3U,1275);
+        }
         CHECK(test_command(1,work,1,6,0,0,0,0)==ROUTE_OK &&
-              arm_work_status.state==ARM_WORK_PLACED && report_bytes[30]==3U-slot,1266);
+              arm_work_status.state==ARM_WORK_PLACED && report_bytes[30]==remaining,1266);
     }
     CHECK(!tray_timing_errors && processing_park_yaw_count==(processing_station(work)?3U:0U),1272);
     CHECK(tray_place_command(5,1,0,0,0)==ROUTE_BAD_STATE && placements==3U,1267);
@@ -1038,6 +1083,13 @@ static int tray_case(uint32_t test)
     const uint8_t test_load_timing=(uint8_t)(test==124 || test==125);
     const uint8_t slots[]={3U,1U,2U};
     const uint32_t compares[]={ARM_TRAY_FIRST_COMPARE,ARM_TRAY_SECOND_COMPARE,ARM_TRAY_THIRD_COMPARE};
+    const uint32_t pickup_compares[]={
+        (uint32_t)((int32_t)ARM_TRAY_FIRST_COMPARE+(int32_t)ARM_TRAY_PICK_COMPARE_OFFSET+
+                   ARM_TRAY_FIRST_PICK_EXTRA_COMPARE),
+        (uint32_t)((int32_t)ARM_TRAY_SECOND_COMPARE+(int32_t)ARM_TRAY_PICK_COMPARE_OFFSET+
+                   ARM_TRAY_SECOND_PICK_EXTRA_COMPARE),
+        ARM_TRAY_THIRD_COMPARE+ARM_TRAY_PICK_COMPARE_OFFSET
+    };
     uint8_t i;
     uint32_t id=2U;
 
@@ -1122,13 +1174,15 @@ static int tray_case(uint32_t test)
     CHECK(tray_place_command(2,1,0,ARM_TRAY_YAW_CDEG,0)==ROUTE_BAD_VALUE,1045);
     for(i=0U;i<3U;i++) {
         int32_t z=-1000*(int32_t)slots[i], yaw=2000*(int32_t)slots[i], reach=-3000*(int32_t)slots[i];
+        const uint8_t clamp_reach=(uint8_t)(test==100 && i==2U);
+        const int32_t expected_reach=clamp_reach ? ARM_REACH_MAX_CDEG : reach;
+        if(clamp_reach) reach=667;
         CHECK(tray_place_command(2U+i,slots[i],z,yaw,reach)==ROUTE_OK && until(ARM_WORK_PLACED),1022);
-        CHECK(ArmCAN_PositionWithinTolerance(ARM_Z,processing_station(destination) ?
-                                              ARM_PROCESSING_PARK_Z_CDEG : ARM_CLEAR_Z_CDEG),1051);
+        CHECK(at_tray_place_end(destination,(uint8_t)(2U-i)),1051);
         CHECK(report_bytes[30]==2U-i && report_bytes[31]==slots[i],1023);
-        CHECK(tray_pick_index[i]==compares[i]+ARM_TRAY_PICK_COMPARE_OFFSET && placements==i+1U,1024);
+        CHECK(tray_pick_index[i]==pickup_compares[i] && placements==i+1U,1024);
         CHECK(placed_z[i]>=z-60 && placed_z[i]<=z+60 && placed_yaw[i]>=yaw-60 && placed_yaw[i]<=yaw+60 &&
-              placed_reach[i]>=reach-60 && placed_reach[i]<=reach+60,1025);
+              placed_reach[i]>=expected_reach-60 && placed_reach[i]<=expected_reach+60,1025);
         CHECK(tray_place_command(2U+i,slots[i],z,yaw,reach)==ROUTE_OK && placements==i+1U,1026);
         if(i<2U) CHECK(tray_place_command(3U+i,slots[i],z,yaw,reach)==ROUTE_CONFLICT,1027);
     }
@@ -1148,7 +1202,7 @@ static int tray_case(uint32_t test)
         CHECK(close_tray_station(id) && open_tray_station(3,ROUTE_WORK_STORAGE_1),1039);
         for(i=0U;i<3U;i++) {
             CHECK(tray_place_command(2U+i,slots[i],-7000,3000,-5000)==ROUTE_OK && until(ARM_WORK_PLACED),1040);
-            CHECK(tray_pick_index[3U+i]==compares[i]+ARM_TRAY_PICK_COMPARE_OFFSET && report_bytes[30]==2U-i,1041);
+            CHECK(tray_pick_index[3U+i]==pickup_compares[i] && report_bytes[30]==2U-i,1041);
         }
         CHECK(close_tray_station(5),1042);
     } else CHECK(close_tray_station(5),1043);
