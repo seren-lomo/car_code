@@ -84,7 +84,7 @@
 #define ARM_TRAY_SECOND_COMPARE  150U
 #define ARM_TRAY_THIRD_COMPARE   226U
 #define ARM_TRAY_PICK_COMPARE_OFFSET 24U /* about 20 degrees counterclockwise 舵盘多转*/
-#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (-4L)//第一盘少转10度
+#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (-2L)//第一盘少转10度 绝对值越小逆时针转得越多
 #define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-24L) /* 第二盘补偿signed adjustment to the second pickup only */
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
 #define ARM_CLAW_RELEASE_MS      200U
