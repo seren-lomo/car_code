@@ -193,6 +193,7 @@ __declspec(dllexport) void plant_control(uint32_t kind, float value)
     else if(kind==9) world_x=value;
     else if(kind==10) world_y=value;
     else if(kind==11) route_work_heading_config.enabled=(uint8_t)value;
+    else if(kind==12) route_continuous_enabled=(uint8_t)value;
 }
 __declspec(dllexport) uint32_t plant_get(uint32_t k)
 {

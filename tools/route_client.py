@@ -307,11 +307,11 @@ class Client:
         return self.request(WORK_DONE, struct.pack('<IHBB', route_id, point_index, int(success), 0))
 
     def vision(self, route_id, point_index, work_id, dx_mm, dy_mm, dyaw_deg, confidence):
-        """Body offsets: +dx front, +dy left, +dyaw CCW; no automatic motion."""
+        """Fine-tune at WAIT_WORK. Poll until phase 4; confidence=1000 anchors the map pose."""
         payload = struct.pack('<IHHii hH', route_id, point_index, work_id,
-                              scaled(dx_mm, 1, 100000, 'dx_mm'),
-                              scaled(dy_mm, 1, 100000, 'dy_mm'),
-                              scaled(dyaw_deg, 100, 180, 'dyaw_deg'),
+                              scaled(dx_mm, 1, 150, 'dx_mm'),
+                              scaled(dy_mm, 1, 150, 'dy_mm'),
+                              scaled(dyaw_deg, 100, 15, 'dyaw_deg'),
                               integer(confidence, 0, 1000, 'confidence'))
         return self.request(VISION, payload)
 

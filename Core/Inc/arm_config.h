@@ -6,7 +6,7 @@
  * chassis Watch moves; selection keys only record the manual arm origins.
  */
 #ifndef ARM_VISION_TEST_MODE
-#define ARM_VISION_TEST_MODE      1
+#define ARM_VISION_TEST_MODE      0
 #endif
 #if ARM_VISION_TEST_MODE != 0 && ARM_VISION_TEST_MODE != 1
 #error ARM_VISION_TEST_MODE_must_be_0_or_1
@@ -78,7 +78,7 @@
 
 /* PA7 / TIM3_CH2. Index positions measured from the installed first tray. */
 #ifndef ARM_TRAY_ENABLED
-#define ARM_TRAY_ENABLED         ARM_VISION_TEST_MODE
+#define ARM_TRAY_ENABLED         1U
 #endif
 #define ARM_TRAY_FIRST_COMPARE   50U
 #define ARM_TRAY_SECOND_COMPARE  150U

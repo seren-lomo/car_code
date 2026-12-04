@@ -309,14 +309,87 @@ class RouteTests(unittest.TestCase):
         self.assertEqual(dll.test_get(9),1)
         self.assertEqual(dll.test_get(17),4)
 
-    def test_vision_context(self):
-        body = struct.pack('<IHHii hH',1,0,1,10,-20,100,900)
-        self.upload(); self.request(P.VISION,body,7)
+    def finetune(self, dx, dy, dyaw_cdeg, confidence=900, code=0, work=108, index=0, route_id=1):
+        body = struct.pack('<IHHii hH',route_id,index,work,dx,dy,dyaw_cdeg,confidence)
+        return self.request(P.VISION,body,code)
+
+    def test_vision_context_limits_and_arm_interlock(self):
+        self.upload(route([(500,0,0,108)]))
+        self.finetune(10,-20,100,code=7)
         self.start(); self.drive_to_wait()
-        self.request(P.VISION,body)
-        self.assertEqual(dll.test_get(12),1)
-        wrong = struct.pack('<IHHii hH',1,1,1,10,-20,100,900)
-        self.request(P.VISION,wrong,7)
+        before = dll.test_get(3)
+        for dx,dy,dyaw in ((300,0,0), (-2147483648,0,0), (0,-151,0), (0,0,1501)):
+            self.finetune(dx,dy,dyaw,code=4)
+        self.finetune(10,-20,100,index=1,code=7)
+        self.finetune(10,-20,100,route_id=0,code=6)
+        self.finetune(10,-20,100,confidence=1001,code=4)
+        self.finetune(10,-20,100,confidence=0)
+        dll.test_control(10,5)
+        self.finetune(10,-20,100,code=5)
+        dll.test_control(10,7)
+        self.finetune(0,0,0,confidence=1000,code=7)
+        self.assertEqual(dll.test_get(3),before)
+        self.assertEqual(dll.test_get(12),0)
+
+    def test_home_finetune_then_finish(self):
+        self.upload(route([(500,0,0,108)]))
+        self.start(); self.drive_to_wait()
+        reply = self.finetune(30,-20,0,confidence=1000)
+        self.assertEqual((reply['state'],reply['phase']),(3,7))
+        sequence = self.seq
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,30))
+        self.finetune(30,-20,0,confidence=1000,code=5)
+        self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0),5)
+        dll.test_finish(30,0,0); self.step()
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(3,-20))
+        dll.test_finish(0,-20,0); self.step()
+        self.assertEqual((dll.test_get(0),dll.test_get(27)),(3,4))
+        self.assertEqual((dll.test_float(1),dll.test_float(2)),(500,0))
+        before = dll.test_get(3)
+        self.feed(P.frame(P.VISION,sequence,struct.pack('<IHHii hH',1,0,108,30,-20,0,1000)))
+        self.assertEqual(dll.test_get(3),before)
+        self.assertTrue(any(kind==P.ACK and seq==sequence and status['code']==0
+                            for kind,seq,status in self.replies()))
+        self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0))
+        self.assertEqual(dll.test_get(0),4)
+
+    def test_finetune_tracks_odometry_and_keeps_other_work_headings(self):
+        self.upload(route([(500,0,0,103),(500,0,0,108)]))
+        self.start(); self.drive_to_wait()
+        self.assertAlmostEqual(dll.test_float(3),90,delta=.01)
+        self.finetune(3,0,50,work=103)
+        self.assertEqual(dll.test_get(4),1)
+        self.assertAlmostEqual(dll.test_float(0),.5,delta=.001)
+        dll.test_finish(0,0,.5); self.step()
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,3))
+        dll.test_finish(3,0,0); self.step()
+        self.assertAlmostEqual(dll.test_float(2),3,delta=.03)
+        self.assertAlmostEqual(dll.test_float(3),90.5,delta=.01)
+        before=dll.test_get(3)
+        self.finetune(0,0,0,confidence=1000,work=103)
+        self.assertEqual(dll.test_get(3),before)
+        self.assertEqual((dll.test_float(1),dll.test_float(2),dll.test_float(3)),(500,0,90))
+        self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0))
+        self.drive_to_wait()
+        self.assertAlmostEqual(dll.test_float(3),0,delta=.01)
+
+    def test_finetune_fault_and_stop_cancel_remaining_motion(self):
+        for fault in (False,True):
+            with self.subTest(fault=fault):
+                self.setUp()
+                self.upload(route([(500,0,0,108)]))
+                self.start(); self.drive_to_wait()
+                self.finetune(30,-20,0,confidence=1000)
+                if fault:
+                    dll.test_control(4,4)
+                    self.step()
+                else:
+                    self.request(P.STOP,struct.pack('<I',1))
+                before=dll.test_get(3)
+                self.step(count=12)
+                self.assertEqual(dll.test_get(3),before)
+                self.assertEqual(dll.test_get(0),6 if fault else 5)
+                self.assertNotEqual(dll.test_get(27),7)
 
     def test_tx_error_and_timeout_do_not_block_executor(self):
         dll.test_control(5,1)

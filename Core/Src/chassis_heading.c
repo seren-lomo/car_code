@@ -12,7 +12,7 @@
 #define STALL_MS 1000U
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
-    0.20f, 1.5f, 0.0f, 12.0f, 120.0f, 3.0f, 1.0f, 20.0f, -1
+    0.20f, 1.5f, 0.0f, 12.0f, 60.0f, 3.0f, 1.0f, 20.0f, -1
 };
 volatile ChassisHeading_t chassis_heading;
 volatile ChassisHeadingFaultSnapshot_t chassis_heading_fault_snapshot;
@@ -22,7 +22,7 @@ static ChassisHeadingConfig_t tuning;
 static uint8_t have_config, preparing, step, waiting, pending_function;
 static uint16_t rpm_limit;
 static uint32_t previous_counter, request_tick, started, last_cycle, cycle_started, settle_tick;
-static uint8_t settling;
+static uint8_t settling, fine_move;
 static int32_t origin[4], position[4], previous_position[4];
 static int16_t measured_speed[4], next_rpm[4];
 static uint32_t stalled_ms[4];
@@ -137,7 +137,7 @@ static uint8_t valid_config(float mm, uint16_t rpm)//参数安全校验
     return 1U;
 }
 
-static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis)
+static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t fine)
 {
     float nominal_ms;
     ChassisHeading_t empty = {0};
@@ -162,6 +162,11 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis)
             chassis_motion.state = CHASSIS_FAULT;
             return CHASSIS_INVALID;
         }
+    }
+    fine_move = fine;
+    if (fine_move) {
+        tuning.distance_tolerance_mm = 1.0f;
+        tuning.yaw_tolerance_deg = 0.2f;
     }
     have_config = 1U;
     chassis_motion.control_mode = 1U;
@@ -216,12 +221,18 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis)
     chassis_motion.state = CHASSIS_RUNNING;
     return CHASSIS_OK;
 }
+ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t max_rpm)
+{
+    if (axis!=CHASSIS_FINE_FORWARD && axis!=CHASSIS_FINE_LEFT && axis!=CHASSIS_FINE_YAW)
+        return CHASSIS_INVALID;
+    return start_move(amount, max_rpm, (uint8_t)axis, 1U);
+}
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t max_rpm)
-{ return start_move(mm, max_rpm, 0U); }
+{ return start_move(mm, max_rpm, 0U, 0U); }
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm)
-{ return start_move(mm, max_rpm, 1U); }
+{ return start_move(mm, max_rpm, 1U, 0U); }
 ChassisResult_t Chassis_TurnRelative(float degrees, uint16_t max_rpm)
-{ return start_move(degrees, max_rpm, 2U); }
+{ return start_move(degrees, max_rpm, 2U, 0U); }
 ChassisResult_t Chassis_TurnAround(uint16_t max_rpm)
 { return Chassis_TurnRelative(180.0f, max_rpm); }
 
@@ -339,6 +350,15 @@ static uint8_t compute(uint32_t now)
         rotate = absf(chassis_heading.remaining_turn_deg) <= tuning.yaw_tolerance_deg ? 0.0f :
             clamp(tuning.yaw_kp * chassis_heading.remaining_turn_deg - tuning.yaw_kd * yaw_rate,
                   -(float)rpm_limit, (float)rpm_limit);
+    }
+    if (fine_move) {
+        float angle_error = chassis_heading.action == 1U ?
+            chassis_heading.remaining_turn_deg : chassis_heading.yaw_error_deg;
+        /* F6 has integer RPM. Small errors outside tolerance still need a command. */
+        if (chassis_heading.action == 0U && absf(error) > tuning.distance_tolerance_mm &&
+            absf(desired) < 1.0f) desired = error < 0.0f ? -1.0f : 1.0f;
+        if (absf(angle_error) > tuning.yaw_tolerance_deg && absf(rotate) < 1.0f)
+            rotate = angle_error < 0.0f ? -1.0f : 1.0f;
     }
     if (chassis_heading.action == 2U) {
         path_done = Chassis_PathCompute(forward, left, dt, &path_f, &path_l);

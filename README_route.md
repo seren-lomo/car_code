@@ -6,7 +6,7 @@
 
 **工作区朝向扩展已启用：** 任务工作编号101～108按二维码/原料/粗加工/暂存自动到站转向，作业后保持朝向行驶；树莓派需支持 `phase=6`。朝向表、规则和配置见 [README_work_heading.md](README_work_heading.md)。
 
-**2026-11-03：默认已启用普通航点连续通过。** 连续执行方式、拐角参数、Watch及本次16点日志验证见 [README_continuous.md](README_continuous.md)。工作点仍停稳等待；普通点到点事件不再表示停车。
+底盘默认逐点停稳，路线平移上限为 75 RPM。确认地面和载荷后，可在 START 前把 `route_continuous_enabled` 设为 1，启用 [普通航点连续模式](README_continuous.md)。
 
 新增按键选区、树莓派扫描触发示例和扩展协议见 [README_start_area.md](README_start_area.md)。
 
@@ -41,7 +41,7 @@ Keil 工程中已加入 `route.c`、`route_uart.c`、`route_keys.c`、`chassis_p
 - `work_id=0` 为通行点，到达自动继续；`work_id>0` 为工作点，到达后等待。工作编号的抓取/放置含义由你们约定，例如 1=抓取、2=放置。
 - 初始参数保留你已验证的电机地址、方向、76 mm 轮径及 `imu_yaw_sign=-1`。平移继续用现有“轮编码器计程 + IMU 航向纠偏”的 F6 速度控制，转弯用 IMU 角度闭环。
 
-**绝对坐标是目标的表达方式，当前没有持续雷达定位反馈闭环。** 主控估计位置来自轮子反馈，不能识别地面打滑；估计位置默认到 6 mm、航向到 1.5°即判定到点，这些不是实测定位精度保证。抓取/放置精度仍需视觉或雷达定位作最终校正。当前视觉报文只更新测量并调用接口，不会自动纠偏或驱动抓取机构。
+**绝对坐标是目标的表达方式，当前没有持续雷达定位反馈闭环。** 主控估计位置来自轮子反馈，不能识别地面打滑；估计位置默认到 6 mm、航向到 1.5°即判定到点，这些不是实测定位精度保证。到站后可以通过 `0x30` 接入视觉或雷达的车身偏差，进行低速微调并在复核后校正地图里程。
 
 ## 树莓派端快速试验
 
@@ -81,7 +81,11 @@ with serial.Serial('/dev/serial0', 115200, timeout=0.05, write_timeout=1) as por
 
 该回调运行在 RobotTask，必须快速返回。机械臂动作完成后，在 **RobotTask** 调用 `Route_CompleteWork(route_id, point_index, 1)`；失败传 0。也可以让树莓派统一通过 WORK_DONE 报文通知，二者选定一个完成通知责任方。不能在串口中断/其他任务直接调用底盘/路线操作接口。
 
-`Route_OnVision(const RouteVision_t *)` 在匹配当前工作点的视觉报文到达时调用，可保存测量用于机构操作。偏移约定 +dx 向车头、+dy 向左、+dyaw 逆时针，需树莓派完成相机坐标转换。视觉微调底盘需要后续扩展 WAIT_WORK 的控制状态机；当前不要在此回调直接启动底盘运动，因为等待态不会调度底盘动作。
+在 `WAIT_WORK`（工作编号 101～108）发送 `0x30` 可以微调底盘。电控按 Yaw、前后、左右的顺序执行，`+dyaw` 逆时针，`+dx` 向车头，`+dy` 向车左，平移按转向后的车体坐标执行。平移每轴限 ±150 mm，偏航限 ±15°。小于 3 mm 的平移和不超过 0.30° 的转角直接跳过。云台必须停稳且在安全高度。
+
+收到 ACK 后轮询 `0x14`，`phase=7` 表示正在微调，`state=WAIT_WORK, phase=4` 表示可以复测或继续作业。微调期间新的 `0x30`、机械臂动作和成功的 `WORK_DONE` 会返回 `BUSY`；`STOP` 随时可用。
+
+`confidence=0` 忽略；`1..999` 只微调并累加实测里程；`1000` 完成后把估计 XY 锚定到当前工作点的地图坐标。如果本站执行过偏航微调，同时重建 IMU 到地图的航向基准。可先用 `1..999` 微调，视觉或雷达复核到位后再发全零偏移、`confidence=1000`。终点 `work_id=108` 同样等待微调和 `WORK_DONE`。
 
 ## 串口协议 V1
 
@@ -150,12 +154,12 @@ ACK/EVENT 公共 payload（36 bytes）：
 | 16 | tick_ms | u32 |
 | 20 | route_fault | u32 |
 | 24 / 28 | estimated_map_x / y | i32 mm，在每个底盘子动作完成后更新 |
-| 32 | map_yaw | i16，0.01°；RUNNING 时跟随 IMU 更新 |
+| 32 | map_yaw | i16，0.01°；行驶和微调时跟随 IMU 更新 |
 | 34 | reserved | u16，0 |
 
 状态 state：0 EMPTY、1 READY、2 RUNNING、3 WAIT_WORK、4 DONE、5 STOPPED、6 FAULT。
 
-phase：0 规划、1 转向、2 前后移动、3 左右移动、4 等待工作、**5 连续折线行驶、6 工作区原地对准**。
+phase：0 规划、1 转向、2 前后移动、3 左右移动、4 等待工作、5 连续折线行驶、6 工作区原地对准、7 工作区微调。
 
 ACK result：0 OK、1 BAD_TYPE、2 BAD_LENGTH、3 BAD_CRC（保留，CRC 错误实际静默丢弃）、4 BAD_VALUE、5 BUSY、6 BAD_ID、7 BAD_STATE、8 CONFLICT。
 

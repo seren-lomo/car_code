@@ -4,7 +4,7 @@
 
 ## 实车标定
 
-设置 `ARM_VISION_TEST_MODE=1` 时，独立云台测试默认启用转盘。整车模式也可以在 [arm_config.h](Core/Inc/arm_config.h) 将 `ARM_TRAY_ENABLED` 设为 `1`，使用同一套转盘动作。
+整车模式（`ARM_VISION_TEST_MODE=0`）和独立云台测试（`ARM_VISION_TEST_MODE=1`）默认都启用转盘，在 [arm_config.h](Core/Inc/arm_config.h) 中由 `ARM_TRAY_ENABLED` 控制。
 
 | 参数 | 标定内容 |
 |---|---|

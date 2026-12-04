@@ -1,7 +1,7 @@
 #ifndef ROUTE_HOST_MOCK_H
 #define ROUTE_HOST_MOCK_H
 #define __MAIN_H
-#define __weak
+#define __weak __attribute__((weak))
 #include <stdint.h>
 typedef enum {HAL_OK, HAL_ERROR, HAL_BUSY, HAL_TIMEOUT} HAL_StatusTypeDef;
 typedef struct { struct { uint32_t Mode; } Init; uint32_t remaining; } DMA_HandleTypeDef;

@@ -10,7 +10,7 @@ typedef struct {
     float yaw_kp;                /* differential motor RPM / degree, default 1.5 */
     float yaw_kd;                /* differential RPM / (degree/s), default 0 */
     float max_correction_rpm;    /* default 12 RPM */
-    float ramp_rpm_per_s;        /* software acceleration limit, current default 120 */
+    float ramp_rpm_per_s;        /* software acceleration limit, current default 60 */
     float distance_tolerance_mm; /* default 3 mm of wheel odometry */
     float yaw_tolerance_deg;     /* default 1 degree */
     float max_yaw_error_deg;     /* default 20 degrees: fault stop */
@@ -60,6 +60,12 @@ extern volatile ChassisHeading_t chassis_heading;
  * Shared owner/state with the original position APIs; BUSY requests are rejected.
  * Motor F6 velocity mode, acc=0; acceleration/deceleration is generated here.
  */
+typedef enum {
+    CHASSIS_FINE_FORWARD=0, CHASSIS_FINE_LEFT=1, CHASSIS_FINE_YAW=2
+} ChassisFineAxis_t;
+
+/* Amount is mm for translation or degrees for yaw. */
+ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t max_rpm);
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t max_rpm);
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm);
 /* Relative in-place turn, +CCW/left, -CW/right, up to +/-360 degrees.

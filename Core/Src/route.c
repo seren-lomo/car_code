@@ -16,11 +16,17 @@
 #define TYPE_UPLOAD_FOR_AREA 0x16U
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
+#define ROUTE_TRAVEL_MAX_RPM 75U
+#define SECOND_WORK_APPROACH_RPM 25U
+#define FINE_TUNE_TRANSLATION_LIMIT_MM 150L
+#define FINE_TUNE_YAW_LIMIT_CDEG 1500
+#define FINE_TUNE_MOVE_RPM 20U
+#define FINE_TUNE_TURN_RPM 12U
 
 volatile RouteStatus_t route_status;
 volatile RouteConfig_t route_config = {6.0f, 1.5f, 0U};
 volatile RouteVision_t route_vision;
-volatile uint8_t route_continuous_enabled = 1U;
+volatile uint8_t route_continuous_enabled = 0U;
 static uint8_t active_continuous;
 volatile RouteWorkHeadingConfig_t route_work_heading_config = {1U, 25U, 90.0f, -90.0f, 90.0f, 0.0f, 0.0f};
 volatile uint8_t route_work_heading_active;
@@ -37,7 +43,11 @@ static uint8_t saved_route[ROUTE_MAX_ROUTE_BYTES];
 static uint32_t highest_id, work_started, last_work_id;
 static uint16_t last_work_index;
 static uint8_t last_work_result, have_last_work;
-static float anchor_raw_yaw, anchor_map_yaw, leg_yaw;
+static float initial_map_yaw, anchor_raw_yaw, anchor_map_yaw, leg_yaw;
+static struct {
+    uint16_t sequence;
+    uint8_t accepted, step, moving, yaw_adjusted;
+} fine_tune;
 static int8_t imu_sign;
 static uint8_t motion_inhibit;
 
@@ -70,6 +80,9 @@ static void body_to_map(float f, float l, float yaw, float *dx, float *dy)
     float s=sine(yaw), c=sine(yaw+90.0f);
     *dx=c*f-s*l; *dy=s*f+c*l;
 }//坐标系变换
+
+static float map_heading(float raw_yaw)
+{ return wrap(anchor_map_yaw+wrap(raw_yaw-anchor_raw_yaw)*imu_sign); }
 
 uint16_t Route_CRC16(const uint8_t *data, uint16_t count)
 {
@@ -120,6 +133,7 @@ void Route_Init(void)
     route_start_area=empty_area; route_work_heading_active=0U;
     rx_head=rx_tail=used=route_length=event_sequence=0U;
     rx_broken=have_last_work=motion_inhibit=0U; highest_id=0U;
+    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
 }
 uint8_t Route_IsActive(void)
 { return route_status.state==ROUTE_RUNNING || route_status.state==ROUTE_WAIT_WORK; }
@@ -146,6 +160,7 @@ static void route_fail(uint32_t fault)
     route_status.fault_address=chassis_motion.fault_address;
     if(Chassis_IsBusy()) Chassis_Stop();
     Route_OnStop();
+    if(route_status.phase==ROUTE_PHASE_FINE_TUNE) route_status.phase=4U;
     route_status.fault=fault; route_status.state=ROUTE_FAULT;
     event(7U);
 }
@@ -156,6 +171,7 @@ void Route_Stop(void)
     Route_OnStop();
     if(Chassis_IsBusy()) Chassis_Stop();
     if(!pending && !Route_IsActive() && route_status.state!=ROUTE_READY) return;
+    if(route_status.phase==ROUTE_PHASE_FINE_TUNE) route_status.phase=4U;
     route_status.state=ROUTE_STOPPED; route_status.fault=ROUTE_EXTERNAL_STOP;
     event(6U);
 }
@@ -194,6 +210,10 @@ static void point_at(uint16_t index, RoutePoint_t *point)
     point->x_mm=(int32_t)u32(p); point->y_mm=(int32_t)u32(p+4); point->yaw_cdeg=(int32_t)u32(p+8);
     point->move_rpm=u16(p+12); point->turn_rpm=u16(p+14);
     point->work_id=u16(p+16); point->flags=u16(p+18);
+    if(point->move_rpm>ROUTE_TRAVEL_MAX_RPM) point->move_rpm=ROUTE_TRAVEL_MAX_RPM;
+    if((point->work_id==ROUTE_WORK_PROCESSING_2 || point->work_id==ROUTE_WORK_STORAGE_2) &&
+       point->move_rpm>SECOND_WORK_APPROACH_RPM)
+        point->move_rpm=SECOND_WORK_APPROACH_RPM;
 }
 static uint8_t known_work(uint16_t id)
 { return id>=ROUTE_WORK_QR && id<=ROUTE_WORK_HOME; }
@@ -208,7 +228,7 @@ static float work_yaw(const RoutePoint_t *p)
     case ROUTE_WORK_HOME: offset=work_heading.home_offset_deg; break;
     default: return p->yaw_cdeg*0.01f;
     }
-    return wrap(anchor_map_yaw+offset);
+    return wrap(initial_map_yaw+offset);
 }
 static float navigation_yaw(const RoutePoint_t *p)
 { return route_work_heading_active ? travel_yaw : p->yaw_cdeg*0.01f; }
@@ -285,7 +305,7 @@ RouteResult_t Route_Start(uint32_t route_id)
         !(absf(work_heading.home_offset_deg)<=180.0f)))) return ROUTE_BAD_VALUE;
     if(!IMU_GetData(&imu)) return ROUTE_BAD_STATE;
     imu_sign=chassis_heading_config.imu_yaw_sign;
-    anchor_raw_yaw=imu.angle_deg[2]; anchor_map_yaw=route_status.map_yaw_deg;
+    anchor_raw_yaw=imu.angle_deg[2]; initial_map_yaw=anchor_map_yaw=route_status.map_yaw_deg;
     travel_yaw=anchor_map_yaw; route_work_heading_active=0U;
     if(work_heading.enabled) {
         for(i=0U;i<route_status.point_count;i++) {
@@ -293,6 +313,7 @@ RouteResult_t Route_Start(uint32_t route_id)
             if((p.flags & ROUTE_POINT_WORK) && known_work(p.work_id)) { route_work_heading_active=1U; break; }
         }
     }
+    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
     route_status.state=ROUTE_RUNNING; route_status.phase=0U;
     event(2U); return ROUTE_OK;
 #endif
@@ -300,6 +321,7 @@ RouteResult_t Route_Start(uint32_t route_id)
 
 static void next_point(void)
 {
+    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
     route_status.completed_points++; event(8U);
     route_status.point_index++; route_status.work_id=0U; route_status.phase=0U;
     if(route_status.point_index==route_status.point_count) {
@@ -313,6 +335,7 @@ RouteResult_t Route_CompleteWork(uint32_t id, uint16_t index, uint8_t success)
     if(have_last_work && last_work_id==id && last_work_index==index)
         return last_work_result==success ? ROUTE_OK : ROUTE_CONFLICT;
     if(route_status.state!=ROUTE_WAIT_WORK || index!=route_status.point_index) return ROUTE_BAD_STATE;
+    if(success && route_status.phase==ROUTE_PHASE_FINE_TUNE) return ROUTE_BUSY;
     if(!Route_WorkMayComplete(id,index,success)) return ROUTE_BUSY;
     have_last_work=1U; last_work_id=id; last_work_index=index; last_work_result=success;
     if(!success) route_fail(ROUTE_WORK_FAILED);
@@ -325,6 +348,7 @@ __weak void Route_OnWork(uint32_t id, uint16_t index, uint16_t work)
 __weak void Route_OnVision(const RouteVision_t *vision) { (void)vision; }
 __weak uint8_t Route_AuxIsBusy(void) { return 0U; }
 __weak RouteResult_t Route_CheckStart(void) { return ROUTE_OK; }
+__weak RouteResult_t Route_CheckFineTune(void) { return ROUTE_OK; }
 __weak RouteResult_t Route_PrepareStartPose(void) { return ROUTE_OK; }
 __weak uint8_t Route_WorkMayComplete(uint32_t id, uint16_t index, uint8_t success)
 { (void)id; (void)index; (void)success; return 1U; }
@@ -332,21 +356,60 @@ __weak void Route_OnStop(void) {}
 __weak RouteResult_t Route_OnAuxCommand(uint8_t type, const uint8_t *p, uint16_t length)
 { (void)type; (void)p; (void)length; return ROUTE_BAD_TYPE; }
 
-static RouteResult_t vision_message(const uint8_t *p, uint16_t length)
+static void finish_fine_tune(const IMU_Data_t *imu)
+{
+    if(route_vision.confidence==1000U) {
+        RoutePoint_t goal;
+        point_at(route_status.point_index,&goal);
+        route_status.estimated_x_mm=(float)goal.x_mm;
+        route_status.estimated_y_mm=(float)goal.y_mm;
+        if(fine_tune.yaw_adjusted) {
+            anchor_raw_yaw=imu->angle_deg[2];
+            anchor_map_yaw=route_work_heading_active ? work_yaw(&goal) : goal.yaw_cdeg*0.01f;
+            route_status.map_yaw_deg=travel_yaw=anchor_map_yaw;
+        }
+    }
+    route_status.phase=4U;
+}
+
+static RouteResult_t vision_message(const uint8_t *p, uint16_t length, uint16_t sequence)
 {
     RouteVision_t v;
+    RouteResult_t safe;
+    IMU_Data_t imu;
     if(length!=20U) return ROUTE_BAD_LENGTH;
-    if(u32(p)!=route_status.route_id) return ROUTE_BAD_ID;
-    if(route_status.state!=ROUTE_WAIT_WORK || u16(p+4)!=route_status.point_index || u16(p+6)!=route_status.work_id)
-        return ROUTE_BAD_STATE;
-    if(u16(p+18)>1000U) return ROUTE_BAD_VALUE;
+    if(u32(p)!=route_status.route_id || !route_status.route_id) return ROUTE_BAD_ID;
+    if(route_status.state!=ROUTE_WAIT_WORK || u16(p+4)!=route_status.point_index ||
+       u16(p+6)!=route_status.work_id || motion_inhibit) return ROUTE_BAD_STATE;
+    if(route_status.phase==ROUTE_PHASE_FINE_TUNE || Chassis_IsBusy()) return ROUTE_BUSY;
+
     v.route_id=u32(p); v.point_index=u16(p+4); v.work_id=u16(p+6);
     v.dx_mm=(int32_t)u32(p+8); v.dy_mm=(int32_t)u32(p+12);
     v.dyaw_cdeg=(int16_t)u16(p+16); v.confidence=u16(p+18);
+    if(!known_work(v.work_id) || v.confidence>1000U ||
+       v.dx_mm < -FINE_TUNE_TRANSLATION_LIMIT_MM || v.dx_mm>FINE_TUNE_TRANSLATION_LIMIT_MM ||
+       v.dy_mm < -FINE_TUNE_TRANSLATION_LIMIT_MM || v.dy_mm>FINE_TUNE_TRANSLATION_LIMIT_MM ||
+       v.dyaw_cdeg < -FINE_TUNE_YAW_LIMIT_CDEG || v.dyaw_cdeg>FINE_TUNE_YAW_LIMIT_CDEG)
+        return ROUTE_BAD_VALUE;
+    if(fine_tune.accepted && fine_tune.sequence==sequence)
+        return route_vision.dx_mm==v.dx_mm && route_vision.dy_mm==v.dy_mm &&
+               route_vision.dyaw_cdeg==v.dyaw_cdeg && route_vision.confidence==v.confidence ?
+               ROUTE_OK : ROUTE_CONFLICT;
+    if(!v.confidence) return ROUTE_OK;
+    safe=Route_CheckFineTune();
+    if(safe!=ROUTE_OK) return safe;
+    if(chassis_heading_config.imu_yaw_sign!=imu_sign || !IMU_GetData(&imu)) return ROUTE_BAD_STATE;
+
     v.tick=HAL_GetTick(); v.count=route_vision.count+1U;
-    route_vision=v; 
-		Route_OnVision(&v); 
-return ROUTE_OK;
+    route_vision=v;
+    fine_tune.sequence=sequence; fine_tune.accepted=1U;
+    fine_tune.step=fine_tune.moving=0U;
+    route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
+    if(v.dyaw_cdeg > 30 || v.dyaw_cdeg < -30 || v.dx_mm>=3 || v.dx_mm<=-3 ||
+       v.dy_mm>=3 || v.dy_mm<=-3) route_status.phase=ROUTE_PHASE_FINE_TUNE;
+    else finish_fine_tune(&imu);
+    Route_OnVision(&v);
+    return ROUTE_OK;
 }
 
 static void dispatch(void)
@@ -391,8 +454,8 @@ static void dispatch(void)
     case TYPE_STATUS: code=length==0U?ROUTE_OK:ROUTE_BAD_LENGTH; 
 		    break;
     case TYPE_VISION: //保存视觉反馈的目标 X、Y、Yaw 偏移量并触发回调
-			code=vision_message(p,length); 
-		     break;
+        code=vision_message(p,length,sequence);
+        break;
     default: code=Route_OnAuxCommand(type,p,length); break;
     }
     if(code==ROUTE_BAD_VALUE) route_status.value_errors++;
@@ -463,6 +526,60 @@ static uint8_t start_path(const RoutePoint_t *first)
     route_status.phase=5U;
     return 1U;
 }
+static void execute_fine_tune(void)
+{
+    IMU_Data_t imu;
+    if(motion_inhibit) { Route_Stop(); return; }
+    if(!IMU_GetData(&imu)) { route_fail(ROUTE_IMU_LOST); return; }
+    if(chassis_heading_config.imu_yaw_sign!=imu_sign) { route_fail(ROUTE_START_FAILED); return; }
+    if(Route_CheckFineTune()!=ROUTE_OK) { route_fail(ROUTE_WORK_FAILED); return; }
+    route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
+
+    if(fine_tune.moving) {
+        float dx,dy,yaw=leg_yaw;
+        Chassis_Task();
+        if(chassis_motion.state==CHASSIS_FAULT) { route_fail(ROUTE_CHASSIS_FAULT); return; }
+        if(chassis_motion.state==CHASSIS_STOPPED) { Route_Stop(); return; }
+        if(chassis_motion.state!=CHASSIS_DONE) return;
+        if(fine_tune.step==1U) {
+            yaw=wrap(leg_yaw+chassis_heading.turned_deg*0.5f);
+            travel_yaw=route_status.map_yaw_deg;
+            fine_tune.yaw_adjusted=1U;
+        }
+        body_to_map(chassis_heading.forward_mm,chassis_heading.left_mm,yaw,&dx,&dy);
+        route_status.estimated_x_mm+=dx; route_status.estimated_y_mm+=dy;
+        fine_tune.moving=0U;
+    }
+
+    while(fine_tune.step<3U) {
+        ChassisFineAxis_t axis;
+        float amount;
+        uint16_t rpm=FINE_TUNE_MOVE_RPM;
+        switch(fine_tune.step++) {
+        case 0U:
+            if(route_vision.dyaw_cdeg>=-30 && route_vision.dyaw_cdeg<=30) continue;
+            axis=CHASSIS_FINE_YAW; amount=route_vision.dyaw_cdeg*0.01f; rpm=FINE_TUNE_TURN_RPM;
+            break;
+        case 1U:
+            axis=CHASSIS_FINE_FORWARD; amount=(float)route_vision.dx_mm;
+            if(absf(amount)<3.0f) continue;
+            break;
+        default:
+            axis=CHASSIS_FINE_LEFT; amount=(float)route_vision.dy_mm;
+            if(absf(amount)<3.0f) continue;
+            break;
+        }
+        leg_yaw=route_status.map_yaw_deg;
+        if(Chassis_FineTune(axis,amount,rpm)!=CHASSIS_OK) {
+            route_fail(chassis_motion.state==CHASSIS_FAULT ? ROUTE_CHASSIS_FAULT : ROUTE_START_FAILED);
+            return;
+        }
+        fine_tune.moving=1U;
+        return;
+    }
+    finish_fine_tune(&imu);
+}
+
 static void execute(void)//
 {
     IMU_Data_t imu;
@@ -473,13 +590,14 @@ static void execute(void)//
     if(route_status.state==ROUTE_WAIT_WORK) {
         if(active_config.work_timeout_ms!=0U &&
            (uint32_t)(HAL_GetTick()-work_started)>=active_config.work_timeout_ms) route_fail(ROUTE_WORK_TIMEOUT);
+        else if(route_status.phase==ROUTE_PHASE_FINE_TUNE) execute_fine_tune();
         return;
     }
     if(!IMU_GetData(&imu)) {
         route_fail(ROUTE_IMU_LOST); return;
     }
     if(chassis_heading_config.imu_yaw_sign!=imu_sign) { route_fail(ROUTE_START_FAILED); return; }
-    route_status.map_yaw_deg=wrap(anchor_map_yaw+wrap(imu.angle_deg[2]-anchor_raw_yaw)*imu_sign);
+    route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
     if(route_status.phase!=0U) {
         Chassis_Task();
         if(route_status.phase==5U) {

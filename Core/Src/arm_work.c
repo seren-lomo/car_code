@@ -704,6 +704,21 @@ RouteResult_t Route_CheckStart(void)
     if(!origins() || arm_work_status.state!=ARM_WORK_READY) return ROUTE_BAD_STATE;
     return ROUTE_OK;
 }
+RouteResult_t Route_CheckFineTune(void)
+{
+    if(ArmCAN_Busy() || plan_count) return ROUTE_BUSY;
+#if ARM_TRAY_ENABLED
+    if(tray_actions || claw_holding) return ROUTE_BUSY;
+#endif
+    switch(arm_work_status.state) {
+    case ARM_WORK_READY: case ARM_WORK_WAIT_VISION: case ARM_WORK_ALIGNED:
+    case ARM_WORK_PICKED: case ARM_WORK_PLACED: case ARM_WORK_READY_LEAVE:
+        break;
+    default: return ROUTE_BAD_STATE;
+    }
+    return origins() && ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) ?
+        ROUTE_OK : ROUTE_BAD_STATE;
+}
 uint8_t Route_WorkMayComplete(uint32_t id,uint16_t index,uint8_t success)
 {
     if(!success || !work_known(route_status.work_id)) return 1U;
@@ -801,6 +816,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
     }
     if(type!=TYPE_ARM_COMMAND) return ROUTE_BAD_TYPE;
     if(length!=ARM_COMMAND_BYTES) return ROUTE_BAD_LENGTH;
+    if(route_status.phase==ROUTE_PHASE_FINE_TUNE) return ROUTE_BUSY;
     id=u32(p);index=u16(p+4);work=u16(p+6);command=u32(p+8);opcode=p[12];reference=u32(p+28);
     if(!command || u16(p+14)) return ROUTE_BAD_VALUE;
     for(i=0;i<3U;i++)pose[i]=(int32_t)u32(p+16+4U*i);

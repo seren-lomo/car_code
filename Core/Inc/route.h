@@ -9,6 +9,7 @@
 #define ROUTE_RX_QUEUE_SIZE 2048U
 #define ROUTE_MAP_LIMIT_MM 100000L
 #define ROUTE_POINT_WORK 1U
+#define ROUTE_PHASE_FINE_TUNE 7U
 
 typedef enum {
     ROUTE_EMPTY=0, ROUTE_READY=1, ROUTE_RUNNING=2, ROUTE_WAIT_WORK=3,
@@ -41,7 +42,7 @@ typedef struct {
 typedef struct {
     uint32_t state, fault, route_id;
     uint16_t point_index, point_count, work_id; /* index is zero-based */
-    uint8_t phase;              /* 0 plan, 1 turn旋转对准, 2 forward, 3 left, 4 work, 5 continuous path, 6 work alignment; 0 规划、1 转向、2 前后、3 左右、4 等工作*/
+    uint8_t phase;              /* 0 plan, 1 turn, 2 forward, 3 left, 4 work, 5 path, 6 work alignment, 7 fine tune */
     uint8_t chassis_fault, fault_address;
     uint32_t received_routes, completed_routes, completed_points;
     uint32_t rx_bytes, frames, crc_errors, length_errors, value_errors;
@@ -56,7 +57,7 @@ typedef struct {
     uint16_t point_index, work_id;
     int32_t dx_mm, dy_mm;
     int16_t dyaw_cdeg;
-    uint16_t confidence;        /* 0..1000; 0 means no reliable detection */
+    uint16_t confidence;        /* 0 ignores, 1..999 moves, 1000 also anchors the map pose */
 } RouteVision_t;
 
 extern volatile RouteStatus_t route_status;
@@ -120,6 +121,7 @@ void Route_OnVision(const RouteVision_t *vision); /* Same protocol/UART, RobotTa
 /* Optional application interlocks, all called by the sole RobotTask owner. */
 uint8_t Route_AuxIsBusy(void);
 RouteResult_t Route_CheckStart(void);
+RouteResult_t Route_CheckFineTune(void);
 /* Physical start key confirms the manually restored arm pose. RobotTask only. */
 RouteResult_t Route_PrepareStartPose(void);
 uint8_t Route_WorkMayComplete(uint32_t id, uint16_t index, uint8_t success);

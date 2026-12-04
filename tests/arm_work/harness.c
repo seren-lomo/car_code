@@ -1024,6 +1024,24 @@ static uint8_t close_tray_station(uint32_t id)
 #endif
     return 1U;
 }
+static int fine_tune_arm_case(void)
+{
+    uint8_t phase;
+    int32_t z_counts;
+    CHECK(Route_CheckFineTune()==ROUTE_BAD_STATE,1300);
+    CHECK(home() && Route_CheckFineTune()==ROUTE_OK,1301);
+    CHECK(open_tray_station(1,ROUTE_WORK_MATERIAL_1) && Route_CheckFineTune()==ROUTE_OK,1302);
+    phase=route_status.phase;
+    route_status.phase=ROUTE_PHASE_FINE_TUNE;
+    CHECK(claw_command(ROUTE_WORK_MATERIAL_1,2,2,0)==ROUTE_BUSY && !move_count,1303);
+    route_status.phase=phase;
+    z_counts=arm_motor_status[ARM_Z].position_counts;
+    arm_motor_status[ARM_Z].position_counts=z_counts-1000;
+    CHECK(Route_CheckFineTune()==ROUTE_BAD_STATE,1304);
+    arm_motor_status[ARM_Z].position_counts=z_counts;
+    CHECK(ArmCAN_Probe(ARM_Z) && Route_CheckFineTune()==ROUTE_BUSY,1305);
+    return 0;
+}
 static int prefilled_tray_case(uint32_t test)
 {
     const uint16_t work=test==126 ? ROUTE_WORK_PROCESSING_1 :
@@ -1243,6 +1261,7 @@ int run_case(uint32_t test)
         return 0;
     }
 #if ARM_TRAY_ENABLED
+    if(test==129) return fine_tune_arm_case();
     if(test>=126 && test<=128) return prefilled_tray_case(test);
     if(test>=100) return tray_case(test);
 #endif

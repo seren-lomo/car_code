@@ -28,7 +28,7 @@ static uint32_t tick, mask, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, t
 static uint8_t *rx_dest, online;
 static uint16_t rx_size;
 static float raw_yaw, amount;
-static uint8_t action;
+static uint8_t action, fine_tune_result;
 static uint8_t tx_capture[65536];
 
 uint32_t HAL_GetTick(void) { return tick; }
@@ -68,6 +68,9 @@ static ChassisResult_t start(uint8_t a, float value, uint16_t rpm)
     return CHASSIS_OK;
 }
 ChassisResult_t Chassis_TurnRelative(float degrees, uint16_t rpm) { return start(1,degrees,rpm); }
+ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float value, uint16_t rpm)
+{ return start(axis==CHASSIS_FINE_YAW ? 1U : (uint8_t)axis+2U,value,rpm); }
+RouteResult_t Route_CheckFineTune(void) { return (RouteResult_t)fine_tune_result; }
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t rpm) { return start(2,mm,rpm); }
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t rpm) { return start(3,mm,rpm); }
 
@@ -76,7 +79,7 @@ EX void test_init(void)
     RouteUARTDebug_t d={0}; ChassisMotion_t m={0};
     route_uart_debug=d; chassis_motion=m;
     tick=mask=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
-    online=1; raw_yaw=0; action=0; amount=0;
+    online=1; raw_yaw=0; action=fine_tune_result=0; amount=0;
     chassis_heading_config.imu_yaw_sign=-1;
     chassis_heading_config.distance_tolerance_mm=3;
     chassis_heading_config.yaw_tolerance_deg=1;
@@ -122,6 +125,7 @@ EX void test_control(uint32_t key, uint32_t value)
     case 6: tx_hang=value; break;
     case 8: route_work_heading_config.enabled=(uint8_t)value; break;
     case 9: route_work_heading_config.turn_rpm=(uint16_t)value; break;
+    case 10: fine_tune_result=(uint8_t)value; break;
     case 7: rx_fail=value; uart.ErrorCode=8; RouteUART_ErrorCallback(&uart); break;
     }
 }

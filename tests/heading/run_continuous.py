@@ -23,6 +23,7 @@ def run(name):
     lib.plant_control.argtypes = [C.c_uint32, C.c_float]
     lib.plant_feed.argtypes = [C.c_void_p, C.c_uint16]
     lib.plant_init()
+    lib.plant_control(12,1)
     seq = 0
 
     def send(kind, payload=b''):
@@ -59,6 +60,7 @@ def run(name):
             'heading_change': [(200, 0, 40, 0), (200, 200, 40, 1)],
             'work_turn_stop': [(0,0,40,101)],
             'work_turn_imu': [(0,0,40,101)],
+            'work_fine_tune': [(500,0,40,108)],
             'work_boundary': [(200, 0, 40, 1), (200, 0, 40, 2), (500, 0, 40, 3)],
             'pass_end': [(200, 0, 40, 0), (500, 0, 40, 0)],
             'shortcorner': [(200, 0, 120, 0), (210, 0, 120, 0),
@@ -78,6 +80,29 @@ def run(name):
         point_count = len(points)
 
     assert lib.plant_get(0) == 2, (name, 'route did not start', lib.plant_get(0))
+    if name == 'work_fine_tune':
+        def wait_for_phase(phase):
+            for _ in range(2000):
+                lib.plant_step(10)
+                state = lib.plant_get(0)
+                assert state in (2,3), (state, lib.plant_get(2), lib.plant_get(3))
+                if state == 3 and lib.plant_get(9) == phase:
+                    return
+            raise AssertionError(('phase', phase, lib.plant_get(9)))
+
+        wait_for_phase(4)
+        origin_x = lib.plant_float(16)
+        send(P.VISION, struct.pack('<IHHii hH',1,0,108,3,0,50,900))
+        assert lib.plant_get(9)==7
+        wait_for_phase(4)
+        assert 1.8 < lib.plant_float(16) - origin_x < 4.2, (origin_x,lib.plant_float(16))
+        assert 0.28 < lib.plant_float(13) < 0.72, lib.plant_float(13)
+        send(P.VISION, struct.pack('<IHHii hH',1,0,108,0,0,0,1000))
+        assert lib.plant_get(9)==4 and lib.plant_float(3)==500 and lib.plant_float(13)==0
+        send(P.WORK_DONE, struct.pack('<IHBB',1,0,1,0))
+        assert lib.plant_get(0)==4
+        print(name+': PASS, 0.5 degree and 3 mm reached, home pose anchored')
+        return
     if name in ('work_turn_stop','work_turn_imu'):
         lib.plant_step(700)
         assert lib.plant_get(9)==6 and lib.plant_get(6)==0
@@ -179,7 +204,7 @@ def run(name):
         assert lib.plant_get(5)==15,lib.plant_get(5)
         print('mission work turns:',mission_turns)
     if name == 'straight':
-        assert transitions[0][1] > 80 and transitions[1][1] > 5, transitions
+        assert 60 < transitions[0][1] <= 75 and transitions[1][1] > 5, transitions
     if name == 'calibration':
         assert abs(lib.plant_float(3)-500) <= 6 and abs(lib.plant_float(4)-500) <= 6
         assert abs(lib.plant_float(0)-550) <= 8 and abs(lib.plant_float(1)-450) <= 8
@@ -198,5 +223,5 @@ if __name__ == '__main__':
     else:
         for case in ('straight', 'corner', 'reverse', 'duplicate', 'shortfast', 'optimized16',
                      'stop', 'imu_lost', 'feedback_lost', 'yaw_correction', 'calibration', 'heading_change',
-                     'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu'):
+                     'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu','work_fine_tune'):
             subprocess.run([sys.executable, __file__, case], check=True)
