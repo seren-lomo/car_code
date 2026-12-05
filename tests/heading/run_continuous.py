@@ -3,6 +3,7 @@ Each case runs in a fresh process so static firmware state starts at power-on.
 """
 import ctypes as C
 import json
+import math
 from pathlib import Path
 import struct
 import subprocess
@@ -149,7 +150,8 @@ def run(name):
                 # Translation must finish before changing the work orientation.
                 target={1:(350,1200),3:(1200,350),4:(1200,2050),6:(2050,1200),
                         8:(1200,350),9:(1200,2050),11:(2050,1200),15:(150,150)}[index]
-                assert abs(lib.plant_float(3)-target[0])<=6 and abs(lib.plant_float(4)-target[1])<=6
+                stop_error=math.hypot(lib.plant_float(3)-target[0],lib.plant_float(4)-target[1])
+                assert stop_error<=56, (index,stop_error)
             assert phase!=1, 'unnecessary return-to-travel-heading turn'
             last_phase=phase
         if state == 6:
@@ -201,16 +203,21 @@ def run(name):
         assert lib.plant_get(5) == batches, (name, 'extra stop/completed action', lib.plant_get(5))
     assert lib.plant_get(13) <= 120 and not lib.plant_get(16)
     if name in ('optimized16','mission16'):
-        assert abs(lib.plant_float(3)-150) <= 6 and abs(lib.plant_float(4)-150) <= 6
+        assert math.hypot(lib.plant_float(3)-150,lib.plant_float(4)-150) <= 56
     if name=='mission16':
         assert len(mission_turns)==7,mission_turns
         assert lib.plant_get(5)==15,lib.plant_get(5)
         print('mission work turns:',mission_turns)
     if name == 'straight':
         assert 60 < transitions[0][1] <= straight_limit <= 100 and transitions[1][1] > 5, transitions
+        assert abs(lib.plant_float(4)-1050) <= 6  # Last segment is 120 mm.
+    if name == 'pass_end':
+        assert abs(lib.plant_float(0)-450) <= 6 and abs(lib.plant_float(3)-450) <= 6
+    if name == 'reverse':
+        assert abs(lib.plant_float(0)-50) <= 6 and abs(lib.plant_float(3)-50) <= 6
     if name == 'calibration':
-        assert abs(lib.plant_float(3)-500) <= 6 and abs(lib.plant_float(4)-500) <= 6
-        assert abs(lib.plant_float(0)-550) <= 8 and abs(lib.plant_float(1)-450) <= 8
+        assert abs(lib.plant_float(3)-450) <= 6 and abs(lib.plant_float(4)-500) <= 6
+        assert abs(lib.plant_float(0)-495) <= 8 and abs(lib.plant_float(1)-450) <= 8
     if name == 'yaw_correction':
         assert abs(lib.plant_float(8)) <= 1.01
     if name == 'corner':

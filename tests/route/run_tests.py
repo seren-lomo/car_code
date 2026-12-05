@@ -98,7 +98,7 @@ class RouteTests(unittest.TestCase):
         while dll.test_get(27)!=6:
             a,v=dll.test_get(4),dll.test_float(0)
             dll.test_finish(v if a==2 else 0,v if a==3 else 0,0); self.step()
-        self.assertAlmostEqual(dll.test_float(1),500,delta=.05)
+        self.assertAlmostEqual(dll.test_float(1),450,delta=.05)
         self.assertAlmostEqual(dll.test_float(2),0,delta=.05)
         self.assertAlmostEqual(dll.test_float(0),90,delta=.05)
         # No premature work notification and no completion accepted during alignment.
@@ -111,8 +111,8 @@ class RouteTests(unittest.TestCase):
         # Translation retains 180 degrees until arrival at raw material.
         self.assertEqual([round(v) for a,v in legs if a==1],[180])
         self.assertAlmostEqual(dll.test_float(3),0,delta=.05)
-        self.assertAlmostEqual(dll.test_float(1),200,delta=6)
-        self.assertAlmostEqual(dll.test_float(2),300,delta=6)
+        self.assertAlmostEqual(dll.test_float(1),249.3,delta=6)
+        self.assertAlmostEqual(dll.test_float(2),291.7,delta=6)
 
     def test_work_heading_uses_start_heading_and_wraps(self):
         for initial,expected in [(0,90),(170,-100),(-170,-80),(90,-180)]:
@@ -161,7 +161,7 @@ class RouteTests(unittest.TestCase):
         first = self.drive_to_wait()
         self.assertEqual(len(first), 1)
         self.assertEqual(first[0][0], 2)
-        self.assertAlmostEqual(first[0][1], 500, delta=.02)
+        self.assertAlmostEqual(first[0][1], 450, delta=.02)
         self.assertEqual(dll.test_get(0), 3)
         motions = dll.test_get(3)
         self.step(100, 50)
@@ -170,7 +170,7 @@ class RouteTests(unittest.TestCase):
         self.request(P.WORK_DONE, struct.pack('<IHBB', 1, 0, 1, 0))
         second = self.drive_to_wait()
         self.assertEqual(second[0], (1, 90))
-        self.assertAlmostEqual(second[1][1], 300, delta=.02)
+        self.assertAlmostEqual(second[1][1], 250.68, delta=.03)
         self.assertEqual(dll.test_get(1), 1)
         self.request(P.WORK_DONE, struct.pack('<IHBB', 1, 1, 1, 0))
         self.assertEqual(dll.test_get(0), 4)
@@ -185,15 +185,30 @@ class RouteTests(unittest.TestCase):
                 legs = self.drive_to_wait()
                 self.assertEqual(dll.test_get(0), 4)
                 self.assertTrue(all(abs(v) <= 4000.001 for a, v in legs if a != 1))
-                self.assertAlmostEqual(dll.test_float(1), 8500, delta=6)
-                self.assertAlmostEqual(dll.test_float(2), -4500, delta=6)
+                stop_x, stop_y = 8455.88, -4476.47
+                self.assertAlmostEqual(dll.test_float(1), stop_x, delta=6)
+                self.assertAlmostEqual(dll.test_float(2), stop_y, delta=6)
                 # Confirm commanded legs land at the map point using an
                 # independent double-precision transformation.
                 f = sum(v for a, v in legs if a == 2)
                 l = sum(v for a, v in legs if a == 3)
                 angle = math.radians(yaw)
-                self.assertAlmostEqual(1000 + f*math.cos(angle)-l*math.sin(angle), 8500, delta=6)
-                self.assertAlmostEqual(-500 + f*math.sin(angle)+l*math.cos(angle), -4500, delta=6)
+                self.assertAlmostEqual(1000 + f*math.cos(angle)-l*math.sin(angle), stop_x, delta=6)
+                self.assertAlmostEqual(-500 + f*math.sin(angle)+l*math.cos(angle), stop_y, delta=6)
+
+    def test_route_shortens_stop_once_only_above_200_mm(self):
+        for x, y, axis, distance in ((199,0,2,199),(200,0,2,200),(201,0,2,151),
+                                     (-201,0,2,-151),(0,300,3,250)):
+            with self.subTest(x=x, y=y):
+                self.setUp()
+                self.upload(route([(x,y,0,0)]))
+                self.start()
+                legs = self.drive_to_wait()
+                self.assertEqual(len(legs),1)
+                self.assertEqual(legs[0][0],axis)
+                self.assertAlmostEqual(legs[0][1],distance,delta=.02)
+                self.assertAlmostEqual(dll.test_float(axis-1),distance,delta=.02)
+                self.assertEqual(dll.test_get(0),4)
 
     def test_heading_wrap_and_half_turn(self):
         for initial, goal, expected in ((170,-170,20), (-170,170,-20), (0,180,180), (90,-90,180)):
@@ -337,10 +352,10 @@ class RouteTests(unittest.TestCase):
         reply = self.finetune(80,-20,0,confidence=1000)
         self.assertEqual((reply['state'],reply['phase']),(3,7))
         sequence = self.seq
-        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,30))
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,80))
         self.finetune(80,-20,0,confidence=1000,code=5)
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0),5)
-        dll.test_finish(30,0,0); self.step()
+        dll.test_finish(80,0,0); self.step()
         self.assertEqual((dll.test_get(4),dll.test_float(0)),(3,-20))
         dll.test_finish(0,-20,0); self.step()
         self.assertEqual((dll.test_get(0),dll.test_get(27)),(3,4))
@@ -353,28 +368,40 @@ class RouteTests(unittest.TestCase):
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0))
         self.assertEqual(dll.test_get(0),4)
 
-    def test_vision_forward_compensation_applies_only_above_50_mm(self):
+    def test_visual_micro_adjustment_uses_raw_distance(self):
         self.upload(route([(500,0,0,108)]))
         self.start()
-        dll.test_finish(497,0,0); self.step()
+        dll.test_finish(447,0,0); self.step()
         self.assertEqual(dll.test_get(0),3)
         before = dll.test_get(3)
         self.finetune(0,0,0)
-        self.finetune(52,0,0,confidence=1000)
         self.assertEqual(dll.test_get(3),before)
-        self.assertAlmostEqual(dll.test_float(1),497,delta=.01)
-        for dx, expected in ((-50,-50),(-25,-25),(25,25),(50,50),(-53,-3),(80,30)):
+        self.assertAlmostEqual(dll.test_float(1),447,delta=.01)
+        for dx in (-150,-51,-50,25,50,51,80,150):
             with self.subTest(dx=dx):
                 self.finetune(dx,0,0)
-                self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,expected))
-                dll.test_finish(expected,0,0); self.step()
+                self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,dx))
+                dll.test_finish(dx,0,0); self.step()
                 self.assertEqual(dll.test_get(27),4)
+
+    def test_station_106_executes_51_mm_request_and_reanchors_on_confirmation(self):
+        self.upload(route([(500,0,0,106)]))
+        self.start(); self.drive_to_wait()
+        reply = self.finetune(51,0,0,confidence=800,work=106)
+        self.assertEqual(reply['phase'],7)
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,51))
+        dll.test_finish(51,0,0); self.step()
+        self.assertEqual(dll.test_get(27),4)
+        self.assertAlmostEqual(dll.test_float(2),51,delta=.03)
+
+        self.finetune(0,0,0,confidence=1000,work=106)
+        self.assertEqual((dll.test_float(1),dll.test_float(2)),(500,0))
 
     def test_finetune_tracks_odometry_and_keeps_other_work_headings(self):
         self.upload(route([(500,0,0,103),(500,0,0,108)]))
         self.start(); self.drive_to_wait()
         self.assertAlmostEqual(dll.test_float(3),90,delta=.01)
-        self.finetune(53,0,50,work=103)
+        self.finetune(3,0,50,work=103)
         self.assertEqual(dll.test_get(4),1)
         self.assertAlmostEqual(dll.test_float(0),.5,delta=.001)
         dll.test_finish(0,0,.5); self.step()

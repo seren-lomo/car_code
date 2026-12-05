@@ -64,18 +64,6 @@ typedef enum {
     CHASSIS_FINE_FORWARD=0, CHASSIS_FINE_LEFT=1, CHASSIS_FINE_YAW=2
 } ChassisFineAxis_t;
 
-#define CHASSIS_VISION_FORWARD_COMPENSATION_MM 50L
-
-/* Shorten only vision moves whose magnitude exceeds the compensation. */
-static inline int32_t Chassis_CompensateVisionForward(int32_t distance_mm)
-{
-    if(distance_mm > CHASSIS_VISION_FORWARD_COMPENSATION_MM)
-        return distance_mm - CHASSIS_VISION_FORWARD_COMPENSATION_MM;
-    if(distance_mm < -CHASSIS_VISION_FORWARD_COMPENSATION_MM)
-        return distance_mm + CHASSIS_VISION_FORWARD_COMPENSATION_MM;
-    return distance_mm;
-}
-
 /* Amount is mm for translation or degrees for yaw. */
 ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t max_rpm);
 /* Keep the same raw IMU reference throughout a standalone trim session. */

@@ -9,7 +9,7 @@
 typedef struct { uint32_t changed; uint8_t raw, stable, consumed; } Key;
 static Key keys[2];
 #if CHASSIS_1M_TEST_MODE
-#define CHASSIS_1M_DISTANCE_MM 950.0f
+#define CHASSIS_1M_DISTANCE_MM 300.0f
 #define CHASSIS_1M_RPM 80U
 static uint8_t forward_test_pending;
 #elif !CHASSIS_VISUAL_TRIM_TEST_MODE

@@ -19,7 +19,10 @@
 #define AREA_RETRY_MS 500U
 #define ROUTE_TRAVEL_MAX_RPM 180U
 #define SECOND_WORK_APPROACH_RPM 50U
+#define ROUTE_STOP_COMPENSATION_THRESHOLD_MM 200.0f
+#define ROUTE_STOP_COMPENSATION_MM 50.0f
 #define FINE_TUNE_TRANSLATION_LIMIT_MM 150L
+#define FINE_TUNE_MIN_TRANSLATION_MM 3L
 #define FINE_TUNE_YAW_LIMIT_CDEG 1500
 #define FINE_TUNE_MOVE_RPM 20U
 #define FINE_TUNE_TURN_RPM 12U
@@ -34,6 +37,11 @@ volatile uint8_t route_work_heading_active;
 static RouteWorkHeadingConfig_t work_heading;
 static float travel_yaw, work_target_yaw;
 static float path_base_x, path_base_y;
+static struct {
+    float x_mm, y_mm;
+    uint16_t point_index;
+    uint8_t valid;
+} stop_goal;
 volatile RouteStartArea_t route_start_area;
 static RouteConfig_t active_config;
 static uint8_t rx_queue[ROUTE_RX_QUEUE_SIZE], frame[FRAME_BYTES];
@@ -46,7 +54,6 @@ static uint16_t last_work_index;
 static uint8_t last_work_result, have_last_work;
 static float initial_map_yaw, anchor_raw_yaw, anchor_map_yaw, leg_yaw;
 static struct {
-    int32_t forward_mm;
     uint16_t sequence;
     uint8_t accepted, step, moving, yaw_adjusted;
 } fine_tune;
@@ -136,6 +143,7 @@ void Route_Init(void)
     rx_head=rx_tail=used=route_length=event_sequence=0U;
     rx_broken=have_last_work=motion_inhibit=0U; highest_id=0U;
     fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    stop_goal.valid=0U;
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     ChassisTrim_Init();
 #endif
@@ -324,6 +332,7 @@ RouteResult_t Route_Start(uint32_t route_id)
         }
     }
     fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    stop_goal.valid=0U;
     route_status.state=ROUTE_RUNNING; route_status.phase=0U;
     event(2U); return ROUTE_OK;
 #endif
@@ -332,6 +341,7 @@ RouteResult_t Route_Start(uint32_t route_id)
 static void next_point(void)
 {
     fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    if(stop_goal.valid && stop_goal.point_index==route_status.point_index) stop_goal.valid=0U;
     route_status.completed_points++; event(8U);
     route_status.point_index++; route_status.work_id=0U; route_status.phase=0U;
     if(route_status.point_index==route_status.point_count) {
@@ -371,11 +381,8 @@ static void finish_fine_tune(const IMU_Data_t *imu)
     if(route_vision.confidence==1000U) {
         RoutePoint_t goal;
         point_at(route_status.point_index,&goal);
-        /* A skipped forward correction leaves a real position offset. */
-        if(absf((float)fine_tune.forward_mm)>=3.0f || absf((float)route_vision.dx_mm)<3.0f) {
-            route_status.estimated_x_mm=(float)goal.x_mm;
-            route_status.estimated_y_mm=(float)goal.y_mm;
-        }
+        route_status.estimated_x_mm=(float)goal.x_mm;
+        route_status.estimated_y_mm=(float)goal.y_mm;
         if(fine_tune.yaw_adjusted) {
             anchor_raw_yaw=imu->angle_deg[2];
             anchor_map_yaw=route_work_heading_active ? work_yaw(&goal) : goal.yaw_cdeg*0.01f;
@@ -415,12 +422,12 @@ static RouteResult_t vision_message(const uint8_t *p, uint16_t length, uint16_t 
 
     v.tick=HAL_GetTick(); v.count=route_vision.count+1U;
     route_vision=v;
-    fine_tune.forward_mm=Chassis_CompensateVisionForward(v.dx_mm);
     fine_tune.sequence=sequence; fine_tune.accepted=1U;
     fine_tune.step=fine_tune.moving=0U;
     route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
-    if(v.dyaw_cdeg > 30 || v.dyaw_cdeg < -30 || absf((float)fine_tune.forward_mm)>=3.0f ||
-       v.dy_mm>=3 || v.dy_mm<=-3) route_status.phase=ROUTE_PHASE_FINE_TUNE;
+    if(v.dyaw_cdeg > 30 || v.dyaw_cdeg < -30 ||
+       absf((float)v.dx_mm)>=FINE_TUNE_MIN_TRANSLATION_MM ||
+       absf((float)v.dy_mm)>=FINE_TUNE_MIN_TRANSLATION_MM) route_status.phase=ROUTE_PHASE_FINE_TUNE;
     else finish_fine_tune(&imu);
     Route_OnVision(&v);
     return ROUTE_OK;
@@ -524,13 +531,29 @@ static void update_leg_pose(void)//Õ∆À„∫Ωº£
     body_to_map(chassis_heading.forward_mm,chassis_heading.left_mm,yaw,&dx,&dy);
     route_status.estimated_x_mm+=dx; route_status.estimated_y_mm+=dy;
 }
+/* Shift the stop target along its approach and keep odometry measured. */
+static void route_stop_target(float from_x,float from_y,float *x,float *y)
+{
+    float dx=*x-from_x, dy=*y-from_y, squared=dx*dx+dy*dy;
+    float distance, fraction;
+    uint8_t i;
+    if(squared<=ROUTE_STOP_COMPENSATION_THRESHOLD_MM*ROUTE_STOP_COMPENSATION_THRESHOLD_MM) return;
+    /* The L1 norm bounds the distance closely enough for four square-root steps. */
+    distance=absf(dx)+absf(dy);
+    for(i=0U;i<4U;i++) distance=0.5f*(distance+squared/distance);
+    fraction=ROUTE_STOP_COMPENSATION_MM/distance;
+    *x-=dx*fraction;
+    *y-=dy*fraction;
+}
+
 /* A batch ends at a work point or at a change of requested chassis heading.
  * Body XY nodes preserve the map polyline; the controller blends at corners. */
 static uint8_t start_path(const RoutePoint_t *first)
 {
     RoutePoint_t p;
     uint16_t i, end=route_status.point_index;
-    float s=sine(leg_yaw), c=sine(leg_yaw+90.0f), dx,dy,f,l;
+    float s=sine(leg_yaw), c=sine(leg_yaw+90.0f), dx,dy,x,y;
+    float previous_x=route_status.estimated_x_mm, previous_y=route_status.estimated_y_mm;
     if(!active_continuous || !Chassis_PathBuild()) return 0U;
     if(!(first->flags & ROUTE_POINT_WORK)) {
         while(end+1U<route_status.point_count) {
@@ -544,12 +567,16 @@ static uint8_t start_path(const RoutePoint_t *first)
     }
     for(i=route_status.point_index;i<=end;i++) {
         point_at(i,&p);
-        dx=p.x_mm-route_status.estimated_x_mm; dy=p.y_mm-route_status.estimated_y_mm;
-        f=c*dx+s*dy; l=-s*dx+c*dy;
-        if(!Chassis_PathAppend(f,l,p.move_rpm,i)) return 0U;
+        x=(float)p.x_mm; y=(float)p.y_mm;
+        if(i==end) route_stop_target(previous_x,previous_y,&x,&y);
+        dx=x-route_status.estimated_x_mm; dy=y-route_status.estimated_y_mm;
+        if(!Chassis_PathAppend(c*dx+s*dy,-s*dx+c*dy,p.move_rpm,i)) return 0U;
+        previous_x=x; previous_y=y;
     }
     path_base_x=route_status.estimated_x_mm; path_base_y=route_status.estimated_y_mm;
     if(Chassis_PathStart()!=CHASSIS_OK) return 0U;
+    stop_goal.x_mm=previous_x; stop_goal.y_mm=previous_y;
+    stop_goal.point_index=end; stop_goal.valid=1U;
     route_status.phase=5U;
     return 1U;
 }
@@ -588,12 +615,12 @@ static void execute_fine_tune(void)
             axis=CHASSIS_FINE_YAW; amount=route_vision.dyaw_cdeg*0.01f; rpm=FINE_TUNE_TURN_RPM;
             break;
         case 1U:
-            axis=CHASSIS_FINE_FORWARD; amount=(float)fine_tune.forward_mm;
-            if(absf(amount)<3.0f) continue;
+            axis=CHASSIS_FINE_FORWARD; amount=(float)route_vision.dx_mm;
+            if(absf(amount)<FINE_TUNE_MIN_TRANSLATION_MM) continue;
             break;
         default:
             axis=CHASSIS_FINE_LEFT; amount=(float)route_vision.dy_mm;
-            if(absf(amount)<3.0f) continue;
+            if(absf(amount)<FINE_TUNE_MIN_TRANSLATION_MM) continue;
             break;
         }
         leg_yaw=route_status.map_yaw_deg;
@@ -613,6 +640,7 @@ static void execute(void)//
     RoutePoint_t goal;
     float dx,dy,f,l,yaw_error,s,c,amount;
     ChassisResult_t result;
+    uint8_t have_stop_goal;
     if(!Route_IsActive()) return;
     if(route_status.state==ROUTE_WAIT_WORK) {
         if(active_config.work_timeout_ms!=0U &&
@@ -648,7 +676,9 @@ static void execute(void)//
     point_at(route_status.point_index,&goal);
     route_status.target_x_mm=(float)goal.x_mm; route_status.target_y_mm=(float)goal.y_mm;
     route_status.target_yaw_deg=navigation_yaw(&goal);
-    dx=goal.x_mm-route_status.estimated_x_mm; dy=goal.y_mm-route_status.estimated_y_mm;
+    have_stop_goal=(uint8_t)(stop_goal.valid && stop_goal.point_index==route_status.point_index);
+    dx=(have_stop_goal?stop_goal.x_mm:(float)goal.x_mm)-route_status.estimated_x_mm;
+    dy=(have_stop_goal?stop_goal.y_mm:(float)goal.y_mm)-route_status.estimated_y_mm;
     /* Mission work alignment happens AFTER arrival, not before the approach.
      * Never announce WAIT_WORK or accept completion while this turn is active. */
     if(route_work_heading_active && (goal.flags & ROUTE_POINT_WORK) &&
@@ -678,7 +708,6 @@ static void execute(void)//
     if(absf(yaw_error)>active_config.heading_tolerance_deg) {
         route_status.phase=1U; result=Chassis_TurnRelative(yaw_error,goal.turn_rpm);
     } else {
-        dx=goal.x_mm-route_status.estimated_x_mm; dy=goal.y_mm-route_status.estimated_y_mm;
         if(dx*dx+dy*dy<=active_config.position_tolerance_mm*active_config.position_tolerance_mm) {
             event(3U);
             if((goal.flags&ROUTE_POINT_WORK)!=0U) {
@@ -688,7 +717,15 @@ static void execute(void)//
             } else next_point();
             return;
         }
-        if(start_path(&goal)) return;
+        if(!have_stop_goal) {
+            if(start_path(&goal)) return;
+            stop_goal.x_mm=(float)goal.x_mm; stop_goal.y_mm=(float)goal.y_mm;
+            route_stop_target(route_status.estimated_x_mm,route_status.estimated_y_mm,
+                              &stop_goal.x_mm,&stop_goal.y_mm);
+            stop_goal.point_index=route_status.point_index; stop_goal.valid=1U;
+            dx=stop_goal.x_mm-route_status.estimated_x_mm;
+            dy=stop_goal.y_mm-route_status.estimated_y_mm;
+        }
         s=sine(leg_yaw); c=sine(leg_yaw+90.0f);
         f=c*dx+s*dy; l=-s*dx+c*dy;
         if(absf(f)>=absf(l)) {

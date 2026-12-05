@@ -167,8 +167,7 @@ RouteResult_t ChassisTrim_Command(const uint8_t *p,uint16_t length,uint16_t sequ
     chassis_trim_status.command_id=command.id;
     last_contact=HAL_GetTick();
     if(command.op==TRIM_COMPLETE) set_state(TRIM_DONE,TRIM_REASON_NONE);
-    else if(!Chassis_CompensateVisionForward(command.dx) && !command.dy)
-        set_state(TRIM_SETTLED,TRIM_REASON_NONE);
+    else if(!command.dx && !command.dy) set_state(TRIM_SETTLED,TRIM_REASON_NONE);
     else {
         if(!heading_valid) { raw_heading=imu.angle_deg[2]; heading_valid=1U; }
         active_axis=CHASSIS_FINE_FORWARD;
@@ -201,8 +200,7 @@ void ChassisTrim_Task(void)
     }
     command=&history[used_commands-1U];
     while(active_axis<=CHASSIS_FINE_LEFT) {
-        int32_t distance=active_axis==CHASSIS_FINE_FORWARD ?
-            Chassis_CompensateVisionForward(command->dx) : command->dy;
+        int32_t distance=active_axis==CHASSIS_FINE_FORWARD ? command->dx : command->dy;
         if(!distance) { active_axis++; continue; }
         result=Chassis_TrimTranslate((ChassisFineAxis_t)active_axis,(float)distance,TRIM_MOVE_RPM,raw_heading);
         if(result!=CHASSIS_OK) { abort_trim(TRIM_REASON_CHASSIS); return; }
