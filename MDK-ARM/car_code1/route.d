@@ -37,3 +37,4 @@ car_code1\route.o: ../Core/Inc/chassis_heading.h
 car_code1\route.o: ../Core/Inc/chassis_motion.h
 car_code1\route.o: ../imu/imu.h
 car_code1\route.o: ../Core/Inc/chassis_path.h
+car_code1\route.o: ../Core/Inc/chassis_trim.h

@@ -4,6 +4,7 @@
 #include "chassis_heading.h"
 #include "imu.h"
 #include "chassis_path.h"
+#include "chassis_trim.h"
 
 #define FRAME_BYTES (ROUTE_MAX_PAYLOAD + 10U)
 #define PARTIAL_TIMEOUT_MS 500U
@@ -16,8 +17,8 @@
 #define TYPE_UPLOAD_FOR_AREA 0x16U
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
-#define ROUTE_TRAVEL_MAX_RPM 75U
-#define SECOND_WORK_APPROACH_RPM 25U
+#define ROUTE_TRAVEL_MAX_RPM 180U
+#define SECOND_WORK_APPROACH_RPM 50U
 #define FINE_TUNE_TRANSLATION_LIMIT_MM 150L
 #define FINE_TUNE_YAW_LIMIT_CDEG 1500
 #define FINE_TUNE_MOVE_RPM 20U
@@ -26,9 +27,9 @@
 volatile RouteStatus_t route_status;
 volatile RouteConfig_t route_config = {6.0f, 1.5f, 0U};
 volatile RouteVision_t route_vision;
-volatile uint8_t route_continuous_enabled = 0U;
+volatile uint8_t route_continuous_enabled = 1U;
 static uint8_t active_continuous;
-volatile RouteWorkHeadingConfig_t route_work_heading_config = {1U, 25U, 90.0f, -90.0f, 90.0f, 0.0f, 0.0f};
+volatile RouteWorkHeadingConfig_t route_work_heading_config = {1U, 40U, 90.0f, -90.0f, 90.0f, 0.0f, 0.0f};
 volatile uint8_t route_work_heading_active;
 static RouteWorkHeadingConfig_t work_heading;
 static float travel_yaw, work_target_yaw;
@@ -134,6 +135,9 @@ void Route_Init(void)
     rx_head=rx_tail=used=route_length=event_sequence=0U;
     rx_broken=have_last_work=motion_inhibit=0U; highest_id=0U;
     fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    ChassisTrim_Init();
+#endif
 }
 uint8_t Route_IsActive(void)
 { return route_status.state==ROUTE_RUNNING || route_status.state==ROUTE_WAIT_WORK; }
@@ -166,6 +170,10 @@ static void route_fail(uint32_t fault)
 }
 void Route_Stop(void)
 {
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    ChassisTrim_Stop();
+    Route_OnStop();
+#else
     uint8_t pending=route_start_area.pending;
     route_start_area.pending=0U;
     Route_OnStop();
@@ -174,12 +182,13 @@ void Route_Stop(void)
     if(route_status.phase==ROUTE_PHASE_FINE_TUNE) route_status.phase=4U;
     route_status.state=ROUTE_STOPPED; route_status.fault=ROUTE_EXTERNAL_STOP;
     event(6U);
+#endif
 }
 void Route_SetMotionInhibit(uint8_t inhibit) { motion_inhibit=inhibit; }
 
 RouteResult_t Route_RequestStartArea(uint8_t area)
 {
-#if ARM_VISION_TEST_MODE
+#if !CHASSIS_ROUTE_MODE
     (void)area;return ROUTE_BAD_STATE;
 #else
     if(area!=1U && area!=2U) return ROUTE_BAD_VALUE;
@@ -274,7 +283,7 @@ static RouteResult_t load_route(const uint8_t *p, uint16_t length)
 
 RouteResult_t Route_Start(uint32_t route_id)
 {
-#if ARM_VISION_TEST_MODE
+#if !CHASSIS_ROUTE_MODE
     (void)motion_inhibit;(void)route_id;return ROUTE_BAD_STATE;
 #else
     IMU_Data_t imu;
@@ -418,7 +427,20 @@ static void dispatch(void)
     uint16_t length=u16(frame+6), sequence=u16(frame+4);
     const uint8_t *p=frame+8;
     RouteResult_t code=ROUTE_BAD_TYPE;
+    if(!CHASSIS_ROUTE_MODE && (type==TYPE_UPLOAD || type==TYPE_UPLOAD_FOR_AREA ||
+       type==TYPE_AREA_ACK || type==TYPE_WORK_DONE || type==TYPE_VISION)) {
+        report(0x80U,sequence,type,ROUTE_BAD_STATE);
+        return;
+    }
     switch(type) {
+    case TYPE_TRIM_COMMAND:
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+        if(motion_inhibit && ChassisTrim_IsActive()) Route_Stop();
+        code=ChassisTrim_Command(p,length,sequence);
+#else
+        code=ROUTE_BAD_STATE;
+#endif
+        break;
     case TYPE_UPLOAD://接收上位机下发的完整路线航点阵列
         code=route_start_area.request_id!=0U?ROUTE_BAD_STATE:load_route(p,length);
         break;
@@ -695,5 +717,9 @@ void Route_Task(void)//从 rx_queue 中把新字节读出，送入 parse_byte 函数
     }
     if(route_start_area.pending && !route_start_area.acknowledged &&
        (uint32_t)(HAL_GetTick()-route_start_area.last_tx_tick)>=AREA_RETRY_MS) send_start_area();
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    if(motion_inhibit && ChassisTrim_IsActive()) Route_Stop();
+    else ChassisTrim_Task();
+#endif
     execute();
 }

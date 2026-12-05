@@ -1,15 +1,23 @@
 #ifndef CAR_ARM_CONFIG_H
 #define CAR_ARM_CONFIG_H
 
-/* 0: complete vehicle; 1: stationary UART4 vision/arm commissioning.
- * Rebuild and download after changing. Test mode blocks route START and
- * chassis Watch moves; selection keys only record the manual arm origins.
+/* Enable one firmware mode, then rebuild and download.
+ * Setting either test mode to 1 automatically disables the route default.
  */
 #ifndef ARM_VISION_TEST_MODE
 #define ARM_VISION_TEST_MODE      0
 #endif
-#if ARM_VISION_TEST_MODE != 0 && ARM_VISION_TEST_MODE != 1
-#error ARM_VISION_TEST_MODE_must_be_0_or_1
+#ifndef CHASSIS_VISUAL_TRIM_TEST_MODE
+#define CHASSIS_VISUAL_TRIM_TEST_MODE 1
+#endif
+#ifndef CHASSIS_ROUTE_MODE
+#define CHASSIS_ROUTE_MODE       (!ARM_VISION_TEST_MODE && !CHASSIS_VISUAL_TRIM_TEST_MODE)
+#endif
+#if (ARM_VISION_TEST_MODE != 0 && ARM_VISION_TEST_MODE != 1) || \
+    (CHASSIS_VISUAL_TRIM_TEST_MODE != 0 && CHASSIS_VISUAL_TRIM_TEST_MODE != 1) || \
+    (CHASSIS_ROUTE_MODE != 0 && CHASSIS_ROUTE_MODE != 1) || \
+    (ARM_VISION_TEST_MODE + CHASSIS_VISUAL_TRIM_TEST_MODE + CHASSIS_ROUTE_MODE != 1)
+#error Select_exactly_one_car_firmware_mode
 #endif
 
 /* PROVISIONAL: motor shaft coordinates, 0.01 degree. These are NOT mechanism
@@ -78,7 +86,7 @@
 
 /* PA7 / TIM3_CH2. Index positions measured from the installed first tray. */
 #ifndef ARM_TRAY_ENABLED
-#define ARM_TRAY_ENABLED         1U
+#define ARM_TRAY_ENABLED         0 //1U
 #endif
 #define ARM_TRAY_FIRST_COMPARE   50U
 #define ARM_TRAY_SECOND_COMPARE  150U

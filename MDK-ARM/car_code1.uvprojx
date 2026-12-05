@@ -445,6 +445,11 @@
               <FilePath>../Core/Src/route.c</FilePath>
             </File>
             <File>
+              <FileName>chassis_trim.c</FileName>
+              <FileType>1</FileType>
+              <FilePath>../Core/Src/chassis_trim.c</FilePath>
+            </File>
+            <File>
               <FileName>route_keys.c</FileName>
               <FileType>1</FileType>
               <FilePath>../Core/Src/route_keys.c</FilePath>

@@ -5,6 +5,8 @@
 #include "route_keys.h"
 #include "chassis_debug.h"
 #include "chassis_path.h"
+#include "chassis_trim.h"
+#include "arm_config.h"
 volatile ChassisPathStatus_t chassis_path;
 uint8_t Chassis_PathBuild(void) { return 0; }
 uint8_t Chassis_PathAppend(float f,float l,uint16_t rpm,uint16_t i)
@@ -71,6 +73,17 @@ ChassisResult_t Chassis_TurnRelative(float degrees, uint16_t rpm) { return start
 ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float value, uint16_t rpm)
 { return start(axis==CHASSIS_FINE_YAW ? 1U : (uint8_t)axis+2U,value,rpm); }
 RouteResult_t Route_CheckFineTune(void) { return (RouteResult_t)fine_tune_result; }
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+static float trim_reference_yaw;
+RouteResult_t Route_PrepareTrimPose(void) { return ROUTE_OK; }
+RouteResult_t Route_CheckTrimPose(void) { return (RouteResult_t)fine_tune_result; }
+ChassisResult_t Chassis_TrimTranslate(ChassisFineAxis_t axis,float value,uint16_t rpm,float heading)
+{
+    if(axis!=CHASSIS_FINE_FORWARD && axis!=CHASSIS_FINE_LEFT) return CHASSIS_INVALID;
+    trim_reference_yaw=heading;
+    return start((uint8_t)axis+2U,value,rpm);
+}
+#endif
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t rpm) { return start(2,mm,rpm); }
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t rpm) { return start(3,mm,rpm); }
 
@@ -152,6 +165,9 @@ EX uint32_t test_get(uint32_t key)
     case 25:return key0_press_count;
     case 26:return route_keys_debug.key1_press_count;
     case 27:return route_status.phase; case 28:return route_work_heading_active;
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    case 29:return chassis_trim_status.session_id; case 30:return chassis_trim_status.state;
+#endif
     } return 0xffffffffU;
 }
 EX float test_float(uint32_t key)
@@ -159,6 +175,10 @@ EX float test_float(uint32_t key)
     switch(key) {
     case 0:return amount; case 1:return route_status.estimated_x_mm;
     case 2:return route_status.estimated_y_mm; case 3:return route_status.map_yaw_deg;
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    case 4:return chassis_trim_status.forward_mm; case 5:return chassis_trim_status.left_mm;
+    case 6:return trim_reference_yaw;
+#endif
     } return 0;
 }
 EX uint32_t test_read(uint8_t *out)

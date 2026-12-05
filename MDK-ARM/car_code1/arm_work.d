@@ -33,6 +33,7 @@ car_code1\arm_work.o: ../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_tim.h
 car_code1\arm_work.o: ../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_tim_ex.h
 car_code1\arm_work.o: ../Drivers/STM32F1xx_HAL_Driver/Inc/stm32f1xx_hal_uart.h
 car_code1\arm_work.o: ../Core/Inc/arm_can.h
+car_code1\arm_work.o: ../Core/Inc/chassis_trim.h
 car_code1\arm_work.o: ../Core/Inc/arm_config.h
 car_code1\arm_work.o: ../Core/Inc/route_uart.h
 car_code1\arm_work.o: ../Core/Inc/chassis_motion.h

@@ -23,7 +23,8 @@ def run(name):
     lib.plant_control.argtypes = [C.c_uint32, C.c_float]
     lib.plant_feed.argtypes = [C.c_void_p, C.c_uint16]
     lib.plant_init()
-    lib.plant_control(12,1)
+    if name != 'mission16':
+        lib.plant_control(12,1)
     seq = 0
 
     def send(kind, payload=b''):
@@ -80,6 +81,8 @@ def run(name):
         point_count = len(points)
 
     assert lib.plant_get(0) == 2, (name, 'route did not start', lib.plant_get(0))
+    if name == 'straight':
+        straight_limit = lib.plant_get(15)
     if name == 'work_fine_tune':
         def wait_for_phase(phase):
             for _ in range(2000):
@@ -204,7 +207,7 @@ def run(name):
         assert lib.plant_get(5)==15,lib.plant_get(5)
         print('mission work turns:',mission_turns)
     if name == 'straight':
-        assert 60 < transitions[0][1] <= 75 and transitions[1][1] > 5, transitions
+        assert 60 < transitions[0][1] <= straight_limit <= 100 and transitions[1][1] > 5, transitions
     if name == 'calibration':
         assert abs(lib.plant_float(3)-500) <= 6 and abs(lib.plant_float(4)-500) <= 6
         assert abs(lib.plant_float(0)-550) <= 8 and abs(lib.plant_float(1)-450) <= 8

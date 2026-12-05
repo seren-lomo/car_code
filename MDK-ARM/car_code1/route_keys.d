@@ -35,3 +35,4 @@ car_code1\route_keys.o: ../Core/Inc/route.h
 car_code1\route_keys.o: ../Core/Inc/arm_config.h
 car_code1\route_keys.o: ../Core/Inc/chassis_debug.h
 car_code1\route_keys.o: ../Core/Inc/chassis_motion.h
+car_code1\route_keys.o: ../Core/Inc/chassis_trim.h

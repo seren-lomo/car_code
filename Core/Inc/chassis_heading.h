@@ -66,6 +66,8 @@ typedef enum {
 
 /* Amount is mm for translation or degrees for yaw. */
 ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t max_rpm);
+/* Keep the same raw IMU reference throughout a standalone trim session. */
+ChassisResult_t Chassis_TrimTranslate(ChassisFineAxis_t axis, float mm, uint16_t rpm, float raw_yaw);
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t max_rpm);
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm);
 /* Relative in-place turn, +CCW/left, -CW/right, up to +/-360 degrees.

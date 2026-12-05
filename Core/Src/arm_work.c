@@ -1,4 +1,5 @@
 #include "arm_work.h"
+#include "chassis_trim.h"
 #include "arm_config.h"
 #include "route_uart.h"
 #include "chassis_motion.h"
@@ -408,13 +409,33 @@ static uint8_t align_plan(const int32_t *pose,uint8_t align_pick)
     if(!move[ARM_Z] && !clear_low_reach && !lift_for_yaw) arm_work_status.target_cdeg[ARM_Z]=current_z;
     return 1U;
 }
+static uint8_t finish_station_plan(void)
+{
+    uint8_t yaw_mode=ALIGN_YAW_CLEARANCE;
+    const uint8_t turn=(uint8_t)!ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
+    if(!pose_ok(ARM_Z,ARM_CLEAR_Z_CDEG) || ARM_CLEAR_Z_CDEG<ARM_YAW_MIN_Z_CDEG ||
+       !pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG)) return 0U;
+    if(turn && (!clearance_ok() || !ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_CLEAR_REACH_CDEG))) {
+        yaw_mode=material_work() ? ALIGN_YAW_MATERIAL : ALIGN_YAW_MICRO;
+        if(!direct_align_yaw_ok(ARM_TRANSPORT_YAW_CDEG,yaw_mode,1U)) return 0U;
+    }
+
+    start_plan(ARM_WORK_READY_LEAVE);
+    plan_align_yaw=yaw_mode;
+    plan_axis(ARM_Z,ARM_CLEAR_Z_CDEG);
+    if(turn) plan_axis(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
+    arm_work_status.target_cdeg[ARM_Z]=ARM_CLEAR_Z_CDEG;
+    arm_work_status.target_cdeg[ARM_YAW]=ARM_TRANSPORT_YAW_CDEG;
+    arm_work_status.target_cdeg[ARM_REACH]=arm_motor_status[ARM_REACH].position_cdeg;
+    return 1U;
+}
+
+#if ARM_TRAY_ENABLED
 static uint8_t transport_plan(uint32_t after)
 {
     int32_t pose[3]={ARM_CLEAR_Z_CDEG,ARM_TRANSPORT_YAW_CDEG,ARM_CLEAR_REACH_CDEG};
     return pose_plan(pose,after);
 }
-
-#if ARM_TRAY_ENABLED
 static uint8_t tray_slot_at_tail(void)
 {
     return (uint8_t)((tray_head+tray_count)%TRAY_CAPACITY);
@@ -719,6 +740,24 @@ RouteResult_t Route_CheckFineTune(void)
     return origins() && ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) ?
         ROUTE_OK : ROUTE_BAD_STATE;
 }
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+RouteResult_t Route_CheckTrimPose(void)
+{
+    RouteResult_t safe=Route_CheckFineTune();
+    if(safe!=ROUTE_OK) return safe;
+    if(!ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) ||
+       !ArmCAN_PositionWithinTolerance(ARM_REACH,0L)) return ROUTE_BAD_STATE;
+    return ROUTE_OK;
+}
+RouteResult_t Route_PrepareTrimPose(void)
+{
+    /* The first physical key confirms the manually positioned photo origin.
+     * Later keys cannot redefine it if the arm has moved. */
+    if(arm_work_status.state==ARM_WORK_NEED_ORIGIN) return Route_PrepareStartPose();
+    return Route_CheckTrimPose();
+}
+#endif
+
 uint8_t Route_WorkMayComplete(uint32_t id,uint16_t index,uint8_t success)
 {
     if(!success || !work_known(route_status.work_id)) return 1U;
@@ -751,7 +790,7 @@ static void begin_work(uint32_t id,uint16_t index,uint16_t work)
 }
 void Route_OnWork(uint32_t id,uint16_t index,uint16_t work)
 {
-    if(!ARM_VISION_TEST_MODE) begin_work(id,index,work);
+    if(CHASSIS_ROUTE_MODE) begin_work(id,index,work);
 }
 static uint8_t context_valid(uint32_t id,uint16_t index,uint16_t work)
 {
@@ -817,6 +856,9 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
     if(type!=TYPE_ARM_COMMAND) return ROUTE_BAD_TYPE;
     if(length!=ARM_COMMAND_BYTES) return ROUTE_BAD_LENGTH;
     if(route_status.phase==ROUTE_PHASE_FINE_TUNE) return ROUTE_BUSY;
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+    if(ChassisTrim_IsActive()) return ROUTE_BUSY;
+#endif
     id=u32(p);index=u16(p+4);work=u16(p+6);command=u32(p+8);opcode=p[12];reference=u32(p+28);
     if(!command || u16(p+14)) return ROUTE_BAD_VALUE;
     for(i=0;i<3U;i++)pose[i]=(int32_t)u32(p+16+4U*i);
@@ -990,7 +1032,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
            (processing_work() ? reloaded_count!=TRAY_CAPACITY : placed_count!=TRAY_CAPACITY))
             return ROUTE_BAD_STATE;
 #endif
-        if(!transport_plan(ARM_WORK_READY_LEAVE))return ROUTE_BAD_VALUE;
+        if(!finish_station_plan())return ROUTE_BAD_VALUE;
         claw_open();
         remember(p);state(ARM_WORK_PARKING);
     }
@@ -1036,6 +1078,9 @@ void ArmWork_Task(void)
     if(arm_work_debug.trigger!=debug_trigger) {
         debug_trigger=arm_work_debug.trigger;
         if(arm_work_debug.command==0U) {Route_Stop();arm_work_debug.result=ROUTE_OK;}
+#if CHASSIS_VISUAL_TRIM_TEST_MODE
+        else if(ChassisTrim_IsActive()) arm_work_debug.result=ROUTE_BUSY;
+#endif
         else if(arm_work_debug.command==1U) {
             arm_work_debug.result=zero();
             if(arm_work_debug.result==ROUTE_OK) {have_saved=0U;highest_command=0U;}

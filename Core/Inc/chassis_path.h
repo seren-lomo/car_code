@@ -5,7 +5,7 @@
 #define CHASSIS_PATH_MAX_NODES 64U
 typedef struct {
     float pass_tolerance_mm; /* Ordinary waypoint radius; default 3 mm. */
-    float corner_rpm;        /* Translation budget at corners; default 5 RPM. */
+    float corner_rpm;        /* Translation budget at corners; default 4 RPM. */
 } ChassisPathConfig_t;
 typedef struct {
     uint16_t node_index, node_count, route_index;

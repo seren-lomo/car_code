@@ -851,14 +851,17 @@ static int micro_case(uint32_t test)
         CHECK(move_count==before,802);return 0;
     } else if(test==82) {
         CHECK(micro_command(11,z,yaw+200,reach-600)==ROUTE_OK && until(ARM_WORK_ALIGNED),820);
-        before=move_count;
+        reach_before=axis_moves[ARM_REACH];
+        reach=arm_motor_status[ARM_REACH].position_cdeg;
 #if ARM_VISION_TEST_MODE
         CHECK(test_command(1,102,12,5,0,0,0,0)==ROUTE_OK && until(ARM_WORK_READY_LEAVE),821);
 #else
         CHECK(command(12,5,0,0,0,0)==ROUTE_OK && until(ARM_WORK_READY_LEAVE),821);
 #endif
-        CHECK(move_count==before+5,822);
-        CHECK(arm_motor_status[2].position_cdeg<ARM_CLEAR_REACH_CDEG+50,823);
+        CHECK(axis_moves[ARM_REACH]==reach_before && arm_motor_status[ARM_REACH].position_cdeg==reach,822);
+        CHECK(ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) &&
+              ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) &&
+              arm_work_status.target_cdeg[ARM_REACH]==reach,823);
     } else if(test==83) {
         CHECK(micro_command(11,0,yaw,ARM_CLEAR_REACH_CDEG)==ROUTE_OK && until(ARM_WORK_ALIGNED),824);
         CHECK(move_count==before+1 && axis_moves[ARM_REACH]==reach_before+1,825);
@@ -1337,10 +1340,18 @@ int run_case(uint32_t test)
     if(test==34) {
         CHECK(station(103) && command(10,2,-1000,2000,-3000,0)==ROUTE_OK && until(ARM_WORK_ALIGNED),340);
         CHECK(!yaw_clearance_violations,341);
-        CHECK(command(11,5,0,0,0,0)==ROUTE_OK && until(ARM_WORK_READY_LEAVE),342);
-        CHECK(!yaw_clearance_violations && arm_motor_status[0].position_cdeg>=-50,343);
-        CHECK(arm_motor_status[2].position_cdeg>ARM_CLEAR_REACH_CDEG-50 &&
-            arm_motor_status[2].position_cdeg<ARM_CLEAR_REACH_CDEG+50,344);return 0;
+        before=move_count;
+        CHECK(command(11,5,0,0,0,0)==ROUTE_BAD_VALUE,342);
+        step(100);
+        CHECK(move_count==before && arm_work_status.state==ARM_WORK_ALIGNED,343);
+        CHECK(command(11,2,-1000,2000,ARM_CLEAR_REACH_CDEG,0)==ROUTE_OK &&
+              until(ARM_WORK_ALIGNED),344);
+        before=axis_moves[ARM_REACH];
+        CHECK(command(12,5,0,0,0,0)==ROUTE_OK && until(ARM_WORK_READY_LEAVE),345);
+        CHECK(axis_moves[ARM_REACH]==before && !yaw_clearance_violations &&
+              ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) &&
+              ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG),346);
+        return 0;
     }
     if(test==35) {
         /* Force inconsistent feedback after the clearance steps. No yaw FD
@@ -1405,7 +1416,17 @@ int run_case(uint32_t test)
     if(test==3){Route_OnWork(99,2,101);Route_OnWork(99,2,108);step(50);CHECK(!move_count && arm_work_status.state==ARM_WORK_READY,30);return 0;}
     if(test==4){CHECK(command(10,2,0,0,0,0)==ROUTE_BAD_STATE,40);CHECK(!move_count,41);return 0;}
     CHECK(station(102),3);
-    if(test==5){CHECK(command(10,3,0,0,0,10)==ROUTE_BAD_STATE,50);CHECK(command(10,2,0,ARM_YAW_MAX_CDEG+1,0,0)==ROUTE_BAD_VALUE,51);return 0;}
+    if(test==5) {
+        CHECK(command(10,3,0,0,0,10)==ROUTE_BAD_STATE,50);
+        CHECK(command(10,2,0,ARM_YAW_MAX_CDEG+1,0,0)==ROUTE_BAD_VALUE,51);
+#if !ARM_TRAY_ENABLED
+        CHECK(command(10,5,0,0,0,0)==ROUTE_OK && until(ARM_WORK_READY_LEAVE),52);
+        CHECK(!axis_moves[ARM_REACH] && !axis_moves[ARM_YAW] &&
+              !arm_work_status.target_cdeg[ARM_REACH],53);
+        CHECK(Route_CompleteWork(99,2,1)==ROUTE_OK,54);
+#endif
+        return 0;
+    }
     if(test==6){CHECK(command(10,2,-1000,200,-3000,0)==ROUTE_OK,60);CHECK(command(10,2,-1000,200,-3000,0)==ROUTE_OK,61);CHECK(until(ARM_WORK_ALIGNED),62);before=move_count;CHECK(command(10,2,-1000,200,-3000,0)==ROUTE_OK,63);step(500);CHECK(move_count==before && arm_work_status.aligned_command_id==10,64);CHECK(arm_motor_status[2].position_cdeg< -2950,65);return 0;}
     CHECK(align(),4);
     if(test==7){CHECK(command(10,2,-1000,201,-3000,0)==ROUTE_CONFLICT,70);CHECK(command(9,2,0,0,0,0)==ROUTE_CONFLICT,71);CHECK(command(11,3,0,0,0,9)==ROUTE_BAD_STATE,72);return 0;}

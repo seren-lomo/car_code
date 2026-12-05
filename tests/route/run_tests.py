@@ -229,7 +229,7 @@ class RouteTests(unittest.TestCase):
     def test_full_validation_before_commit(self):
         self.upload()
         bad = bytearray(P.upload_payload(route(route_id=2)))
-        struct.pack_into('<H', bad, 20+20+12, 121)  # invalid LAST point
+        struct.pack_into('<H', bad, 20+20+12, 0xffff)  # invalid LAST point
         self.request(P.UPLOAD, bad, 4)
         self.assertEqual(dll.test_get(2), 1)
         self.assertEqual(dll.test_get(3), 0)

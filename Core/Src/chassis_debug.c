@@ -56,7 +56,7 @@ void Chassis_DebugTask(void)
 {
     uint32_t command, now = HAL_GetTick();
     ChassisResult_t result;
-    if(ARM_VISION_TEST_MODE) chassis_debug.allow_manual_tests=0U;
+    if(!CHASSIS_ROUTE_MODE) chassis_debug.allow_manual_tests=0U;
     ++chassis_task_count;
     chassis_task_tick = now;
     /* The route application owns both keys in RouteKeys_Task(). */

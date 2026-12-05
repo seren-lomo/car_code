@@ -35,7 +35,7 @@
 | ARM_REACH_MIN/MAX_CDEG | -38196 / 0 | 对应从最前零位向后约0～120mm，向内取整 |
 | ARM_PICK_DROP_CDEG | 90000 | 相对最后对齐高度下降的电机轴角度，当前100mm |
 | ARM_Z_DOWN_SIGN | -1 | 已实测正值上升，抓取下降使用负向 |
-| ARM_CLEAR_Z_CDEG / ARM_CLEAR_REACH_CDEG | 0 / -19098 | 转yaw前先升到最高，再后退约60mm；行驶收回姿态也使用此位置 |
+| ARM_CLEAR_Z_CDEG / ARM_CLEAR_REACH_CDEG | 0 / -19098 | Z 安全抬升位置和需要完整避让时的前后轴位置（约后退 60 mm） |
 | ARM_YAW_MIN_Z_CDEG | -94500 | 转yaw时Z最多下降105mm；实际自动避让先升至最高 |
 | ARM_TRANSPORT_YAW_CDEG | 0 | 云台收回后yaw电机角度 |
 
@@ -192,7 +192,7 @@ flags：bit0三轴原点均有效；bit1处于READY或READY_LEAVE；bit2需要GR
 | 9 | LIFTING | Z抬回本次对齐高度 |
 | 10 | PICKED | Z 已抬回，原料区仍夹持 |
 | 11 | PARKING | 收回云台 |
-| 12 | READY_LEAVE | 已收回，允许WORK_DONE放行 |
+| 12 | READY_LEAVE | 收尾完成，允许 WORK_DONE 放行 |
 | 13 | STOPPED | 已取消，需要重新记录原点 |
 | 14 | FAULT | 云台故障 |
 | 15 | DEBUG_MOVING | Watch单轴测试中 |
@@ -223,7 +223,7 @@ flags：bit0三轴原点均有效；bit1处于READY或READY_LEAVE；bit2需要GR
 
 抓取从实际对齐Z再下降100mm，抬升回本次对齐高度。例如对齐Z=-4500（下降5mm），PICK目标约-94500（总下降105mm）。实际量受电机位置量化影响。正Z/前后目标现在返回BAD_VALUE；负向限幅已按下降145mm、后退120mm设置；这些是目标限幅，不是硬件限位。
 
-当前CLEAR_Z=0、CLEAR_REACH=-19098：先抬至最高，再退约60mm，随后转yaw。FINISH结束保持最高、后退60mm、yaw=0，允许离站；到下个工作区保持当前姿态并等待视觉指令。Watch command=3仍返回三轴软件零位，因此最后会前伸到最前，不能把它当作FINISH行驶收回动作。
+FINISH 将 Z 抬到 CLEAR_Z=0，前后轴保持当前位置。Yaw 已回正时直接等待离站；需要回正时，只有当前前后位置满足完整避让或直接转向的检查才执行。无法安全回正时返回 BAD_VALUE，由上位机先请求一个合适的姿态。Watch command=3 仍返回三轴软件零位。
 
 ## 行程补充
 
@@ -235,7 +235,7 @@ Z目标范围[-130500,0]电机cdeg，前后目标范围[-38196,0]电机cdeg；PI
 
 Watch command=2、axis=1 不再只动yaw：依次Z到0 → 前后到-19098 → yaw到target_cdeg，完成后state=16并保持最高/后退60mm。测试目标1500仍代表yaw机构右转5°。axis=0或2仍是单轴测试；它们可以到达总行程范围内的其他位置，之后yaw测试会先重新避让。
 
-需要避让的非原料区 `ALIGN`、`FINISH` 和 Watch `command=3` 返回零位会经过这个位置再转 yaw。最终视觉 Z 可以下降到 145 mm 软件限位，yaw 发起前仍检查转动高度。
+需要避让的非原料区 `ALIGN` 和 Watch `command=3` 返回零位会经过这个位置再转 yaw。最终视觉 Z 可以下降到 145 mm 软件限位，yaw 发起前仍检查转动高度。
 
 
 ## ALIGN 视觉对齐
@@ -246,4 +246,4 @@ Watch command=2、axis=1 不再只动yaw：依次Z到0 → 前后到-19098 → y
 
 原料区 `102/105` 在 Z 最高点、前后轴处于前 60 mm 可转动区间时，直接 yaw 对齐覆盖工作原点左 45° 到右 45°。单次最多转动 45°（电机 `13500 cdeg`）。如果视觉给了同一区间内更靠后的前后轴目标，机械臂先到这个目标，再转 yaw。
 
-原料区 `102/105` 的 `ALIGN` 不会主动去 60 mm 避让位。若目标 yaw 需要避让，只有前后轴已在避让位时才会接受；其余情况回 `BAD_VALUE`，等待视觉发送可直接执行的目标。像 `300 cdeg` 这样的步幅是相对当前 yaw 的变化量，报文仍写绝对目标。抓取后入盘和 `FINISH` 收回使用固定避让位。
+原料区 `102/105` 的 `ALIGN` 不会主动去 60 mm 避让位。若目标 yaw 需要避让，只有前后轴已在避让位时才会接受；其余情况回 `BAD_VALUE`，等待视觉发送可直接执行的目标。像 `300 cdeg` 这样的步幅是相对当前 yaw 的变化量，报文仍写绝对目标。抓取后入盘使用固定避让位；`FINISH` 保持前后轴当前位置。

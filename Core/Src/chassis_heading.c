@@ -227,6 +227,15 @@ ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t 
         return CHASSIS_INVALID;
     return start_move(amount, max_rpm, (uint8_t)axis, 1U);
 }
+ChassisResult_t Chassis_TrimTranslate(ChassisFineAxis_t axis, float mm, uint16_t rpm, float raw_yaw)
+{
+    ChassisResult_t result;
+    if((axis!=CHASSIS_FINE_FORWARD && axis!=CHASSIS_FINE_LEFT) ||
+       !(raw_yaw>=-180.0f && raw_yaw<=180.0f)) return CHASSIS_INVALID;
+    result=start_move(mm,rpm,(uint8_t)axis,1U);
+    if(result==CHASSIS_OK) chassis_heading.target_yaw_deg=raw_yaw;
+    return result;
+}
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t max_rpm)
 { return start_move(mm, max_rpm, 0U, 0U); }
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm)

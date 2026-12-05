@@ -15,6 +15,10 @@ UPLOAD, START, STOP, WORK_DONE, STATUS, VISION = 0x10, 0x11, 0x12, 0x13, 0x14, 0
 AREA_ACK, UPLOAD_FOR_AREA, START_AREA = 0x15, 0x16, 0x82
 ACK, EVENT = 0x80, 0x81
 ARM_COMMAND, ARM_STATUS, ARM_EVENT = 0x31, 0x32, 0x83
+TRIM_COMMAND, TRIM_STATUS = 0x33, 0x84
+TRIM_QUERY, TRIM_MOVE, TRIM_COMPLETE = 0, 1, 2
+TRIM_STATES = ('IDLE', 'WAIT_VISION', 'MOVING', 'SETTLED', 'DONE', 'FAULT')
+TRIM_REASONS = ('NONE', 'STOP', 'WATCHDOG', 'CHASSIS', 'IMU', 'ARM', 'RANGE', 'SESSION_LIMIT')
 ARM_STATES = ['NEED_ORIGIN', 'ZEROING', 'READY', 'PREPARING', 'WAIT_VISION',
               'ALIGNING', 'ALIGNED', 'LOWERING', 'WAIT_GRIP', 'LIFTING', 'PICKED',
               'PARKING', 'READY_LEAVE', 'STOPPED', 'FAULT', 'DEBUG_MOVING', 'DEBUG_HOLD',
@@ -177,6 +181,15 @@ def arm_status_payload(payload):
     return result
 
 
+def trim_status_payload(payload):
+    if len(payload) != 14:
+        raise ValueError('expected 14-byte chassis trim status')
+    session, command, state, reason, tick = struct.unpack('<IIBBI', payload)
+    return dict(session_id=session, command_id=command, state=state, reason=reason, tick=tick,
+                state_name=TRIM_STATES[state] if state < len(TRIM_STATES) else 'UNKNOWN',
+                reason_name=TRIM_REASONS[reason] if reason < len(TRIM_REASONS) else 'UNKNOWN')
+
+
 class Rejected(RuntimeError):
     def __init__(self, status):
         self.status = status
@@ -197,6 +210,8 @@ class Client:
         self.sequence = 0
         self.arm_events = deque(maxlen=256)
         self.arm_generation = 0
+        self.trim_reports = deque(maxlen=64)
+        self.trim_generation = 0
         self.events = deque(maxlen=256)
         self.pending = deque()
         self.start_areas = deque(maxlen=32)
@@ -223,6 +238,10 @@ class Client:
                 if reply is None:
                     break
                 typ, seq, body = reply
+                if typ == TRIM_STATUS:
+                    self.trim_generation += 1
+                    self.trim_reports.append((self.trim_generation, seq, trim_status_payload(body)))
+                    continue
                 if typ == ARM_EVENT:
                     self.arm_events.append(arm_status_payload(body))
                     self.arm_generation += 1
@@ -314,6 +333,29 @@ class Client:
                               scaled(dyaw_deg, 100, 15, 'dyaw_deg'),
                               integer(confidence, 0, 1000, 'confidence'))
         return self.request(VISION, payload)
+
+    def trim_query(self, session_id=0):
+        """Discover a key session or keep a known session alive while polling."""
+        integer(session_id, 0, 0xffffffff, 'session_id')
+        previous = self.trim_generation
+        self.request(TRIM_COMMAND, struct.pack('<IIBii', session_id, 0, TRIM_QUERY, 0, 0))
+        for generation, sequence, status in reversed(self.trim_reports):
+            if generation > previous and sequence == self.sequence:
+                return status
+        raise TimeoutError('Trim status missing; query the same session again')
+
+    def trim_move(self, session_id, command_id, dx_mm, dy_mm):
+        """Submit one move; poll this session until SETTLED before using a new ID."""
+        integer(session_id, 1, 0xffffffff, 'session_id')
+        integer(command_id, 1, 0xffffffff, 'command_id')
+        dx = scaled(dx_mm, 1, 150, 'dx_mm')
+        dy = scaled(dy_mm, 1, 150, 'dy_mm')
+        return self.request(TRIM_COMMAND, struct.pack('<IIBii', session_id, command_id, TRIM_MOVE, dx, dy))
+
+    def trim_complete(self, session_id, command_id):
+        integer(session_id, 1, 0xffffffff, 'session_id')
+        integer(command_id, 1, 0xffffffff, 'command_id')
+        return self.request(TRIM_COMMAND, struct.pack('<IIBii', session_id, command_id, TRIM_COMPLETE, 0, 0))
 
     def arm_command(self, route_id, point_index, work_id, command_id, opcode,
                     z_deg=0, yaw_deg=0, reach_deg=0, reference_id=0, destination_slot=0, *,

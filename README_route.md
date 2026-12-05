@@ -6,9 +6,9 @@
 
 **工作区朝向扩展已启用：** 任务工作编号101～108按二维码/原料/粗加工/暂存自动到站转向，作业后保持朝向行驶；树莓派需支持 `phase=6`。朝向表、规则和配置见 [README_work_heading.md](README_work_heading.md)。
 
-底盘默认逐点停稳，路线平移上限为 75 RPM。确认地面和载荷后，可在 START 前把 `route_continuous_enabled` 设为 1，启用 [普通航点连续模式](README_continuous.md)。
+底盘默认启用 [普通航点连续模式](README_continuous.md)，普通航点减速衔接，拐角衔接速度设为 4 RPM，工作点停稳等待。需要逐点停车时，在 START 前把 `route_continuous_enabled` 设为 0。全局平移上限由 `ROUTE_TRAVEL_MAX_RPM` 设置。
 
-新增按键选区、树莓派扫描触发示例和扩展协议见 [README_start_area.md](README_start_area.md)。
+按键选区和扩展协议见 [README_start_area.md](README_start_area.md)。独立底盘微调的 KEY、报文及上位机用法见 [README_chassis_trim.md](README_chassis_trim.md)。
 
 函数调用链、Watch 变量、参数含义和联调顺序见 [DEBUG_GUIDE_route.md](DEBUG_GUIDE_route.md)。
 

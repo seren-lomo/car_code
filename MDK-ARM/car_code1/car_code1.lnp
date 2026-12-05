@@ -7,6 +7,7 @@
 "car_code1\arm_can.o"
 "car_code1\chassis_heading.o"
 "car_code1\route.o"
+"car_code1\chassis_trim.o"
 "car_code1\route_keys.o"
 "car_code1\route_uart.o"
 "car_code1\main.o"

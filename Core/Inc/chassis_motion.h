@@ -4,7 +4,7 @@
 
 /* X mecanum. Wheel order FL, FR, RL, RR; distances in chassis-relative mm. */
 #define CHASSIS_MAX_DISTANCE_MM 4000.0f
-#define CHASSIS_MAX_RPM 120U
+#define CHASSIS_MAX_RPM 180U
 #define CHASSIS_MAX_TIMEOUT_MS 120000U
 typedef enum {
     CHASSIS_IDLE = 0, CHASSIS_RUNNING = 1, CHASSIS_DONE = 2,
