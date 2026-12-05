@@ -46,6 +46,7 @@ static uint16_t last_work_index;
 static uint8_t last_work_result, have_last_work;
 static float initial_map_yaw, anchor_raw_yaw, anchor_map_yaw, leg_yaw;
 static struct {
+    int32_t forward_mm;
     uint16_t sequence;
     uint8_t accepted, step, moving, yaw_adjusted;
 } fine_tune;
@@ -370,8 +371,11 @@ static void finish_fine_tune(const IMU_Data_t *imu)
     if(route_vision.confidence==1000U) {
         RoutePoint_t goal;
         point_at(route_status.point_index,&goal);
-        route_status.estimated_x_mm=(float)goal.x_mm;
-        route_status.estimated_y_mm=(float)goal.y_mm;
+        /* A skipped forward correction leaves a real position offset. */
+        if(absf((float)fine_tune.forward_mm)>=3.0f || absf((float)route_vision.dx_mm)<3.0f) {
+            route_status.estimated_x_mm=(float)goal.x_mm;
+            route_status.estimated_y_mm=(float)goal.y_mm;
+        }
         if(fine_tune.yaw_adjusted) {
             anchor_raw_yaw=imu->angle_deg[2];
             anchor_map_yaw=route_work_heading_active ? work_yaw(&goal) : goal.yaw_cdeg*0.01f;
@@ -411,10 +415,11 @@ static RouteResult_t vision_message(const uint8_t *p, uint16_t length, uint16_t 
 
     v.tick=HAL_GetTick(); v.count=route_vision.count+1U;
     route_vision=v;
+    fine_tune.forward_mm=Chassis_CompensateVisionForward(v.dx_mm);
     fine_tune.sequence=sequence; fine_tune.accepted=1U;
     fine_tune.step=fine_tune.moving=0U;
     route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
-    if(v.dyaw_cdeg > 30 || v.dyaw_cdeg < -30 || v.dx_mm>=3 || v.dx_mm<=-3 ||
+    if(v.dyaw_cdeg > 30 || v.dyaw_cdeg < -30 || absf((float)fine_tune.forward_mm)>=3.0f ||
        v.dy_mm>=3 || v.dy_mm<=-3) route_status.phase=ROUTE_PHASE_FINE_TUNE;
     else finish_fine_tune(&imu);
     Route_OnVision(&v);
@@ -583,7 +588,7 @@ static void execute_fine_tune(void)
             axis=CHASSIS_FINE_YAW; amount=route_vision.dyaw_cdeg*0.01f; rpm=FINE_TUNE_TURN_RPM;
             break;
         case 1U:
-            axis=CHASSIS_FINE_FORWARD; amount=(float)route_vision.dx_mm;
+            axis=CHASSIS_FINE_FORWARD; amount=(float)fine_tune.forward_mm;
             if(absf(amount)<3.0f) continue;
             break;
         default:

@@ -32,6 +32,7 @@
 #include "imu.h"
 #include "route.h"
 #include "route_uart.h"
+#include "arm_config.h"
 #include "arm_work.h"
 #include "route_keys.h"
 /* USER CODE END Includes */
@@ -131,10 +132,14 @@ int main(void)
   if (IMU_Init() != HAL_OK) Error_Handler();
   chassis_debug.allow_manual_tests = 0;
   chassis_debug.external_owner = 1;
+#if !CHASSIS_1M_TEST_MODE
   Route_Init();
+#endif
   RouteKeys_Init();
+#if !CHASSIS_1M_TEST_MODE
   if (RouteUART_Init(&huart4) != HAL_OK) Error_Handler();
   if (ArmWork_Init() != HAL_OK) Error_Handler();
+#endif
   app_boot_stage = 9;
 	//Chassis_MoveForward(-500.0f, 60, 120); 
   /* USER CODE END 2 */

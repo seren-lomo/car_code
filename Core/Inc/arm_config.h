@@ -2,21 +2,25 @@
 #define CAR_ARM_CONFIG_H
 
 /* Enable one firmware mode, then rebuild and download.
- * Setting either test mode to 1 automatically disables the route default.
+ * Setting any test mode to 1 automatically disables the route default.
  */
 #ifndef ARM_VISION_TEST_MODE
 #define ARM_VISION_TEST_MODE      0
 #endif
 #ifndef CHASSIS_VISUAL_TRIM_TEST_MODE
-#define CHASSIS_VISUAL_TRIM_TEST_MODE 1
+#define CHASSIS_VISUAL_TRIM_TEST_MODE 0
+#endif
+#ifndef CHASSIS_1M_TEST_MODE
+#define CHASSIS_1M_TEST_MODE     0
 #endif
 #ifndef CHASSIS_ROUTE_MODE
-#define CHASSIS_ROUTE_MODE       (!ARM_VISION_TEST_MODE && !CHASSIS_VISUAL_TRIM_TEST_MODE)
+#define CHASSIS_ROUTE_MODE       (!ARM_VISION_TEST_MODE && !CHASSIS_VISUAL_TRIM_TEST_MODE && !CHASSIS_1M_TEST_MODE)
 #endif
 #if (ARM_VISION_TEST_MODE != 0 && ARM_VISION_TEST_MODE != 1) || \
     (CHASSIS_VISUAL_TRIM_TEST_MODE != 0 && CHASSIS_VISUAL_TRIM_TEST_MODE != 1) || \
+    (CHASSIS_1M_TEST_MODE != 0 && CHASSIS_1M_TEST_MODE != 1) || \
     (CHASSIS_ROUTE_MODE != 0 && CHASSIS_ROUTE_MODE != 1) || \
-    (ARM_VISION_TEST_MODE + CHASSIS_VISUAL_TRIM_TEST_MODE + CHASSIS_ROUTE_MODE != 1)
+    (ARM_VISION_TEST_MODE + CHASSIS_VISUAL_TRIM_TEST_MODE + CHASSIS_1M_TEST_MODE + CHASSIS_ROUTE_MODE != 1)
 #error Select_exactly_one_car_firmware_mode
 #endif
 

@@ -334,11 +334,11 @@ class RouteTests(unittest.TestCase):
     def test_home_finetune_then_finish(self):
         self.upload(route([(500,0,0,108)]))
         self.start(); self.drive_to_wait()
-        reply = self.finetune(30,-20,0,confidence=1000)
+        reply = self.finetune(80,-20,0,confidence=1000)
         self.assertEqual((reply['state'],reply['phase']),(3,7))
         sequence = self.seq
         self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,30))
-        self.finetune(30,-20,0,confidence=1000,code=5)
+        self.finetune(80,-20,0,confidence=1000,code=5)
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0),5)
         dll.test_finish(30,0,0); self.step()
         self.assertEqual((dll.test_get(4),dll.test_float(0)),(3,-20))
@@ -346,18 +346,35 @@ class RouteTests(unittest.TestCase):
         self.assertEqual((dll.test_get(0),dll.test_get(27)),(3,4))
         self.assertEqual((dll.test_float(1),dll.test_float(2)),(500,0))
         before = dll.test_get(3)
-        self.feed(P.frame(P.VISION,sequence,struct.pack('<IHHii hH',1,0,108,30,-20,0,1000)))
+        self.feed(P.frame(P.VISION,sequence,struct.pack('<IHHii hH',1,0,108,80,-20,0,1000)))
         self.assertEqual(dll.test_get(3),before)
         self.assertTrue(any(kind==P.ACK and seq==sequence and status['code']==0
                             for kind,seq,status in self.replies()))
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0))
         self.assertEqual(dll.test_get(0),4)
 
+    def test_vision_forward_compensation_applies_only_above_50_mm(self):
+        self.upload(route([(500,0,0,108)]))
+        self.start()
+        dll.test_finish(497,0,0); self.step()
+        self.assertEqual(dll.test_get(0),3)
+        before = dll.test_get(3)
+        self.finetune(0,0,0)
+        self.finetune(52,0,0,confidence=1000)
+        self.assertEqual(dll.test_get(3),before)
+        self.assertAlmostEqual(dll.test_float(1),497,delta=.01)
+        for dx, expected in ((-50,-50),(-25,-25),(25,25),(50,50),(-53,-3),(80,30)):
+            with self.subTest(dx=dx):
+                self.finetune(dx,0,0)
+                self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,expected))
+                dll.test_finish(expected,0,0); self.step()
+                self.assertEqual(dll.test_get(27),4)
+
     def test_finetune_tracks_odometry_and_keeps_other_work_headings(self):
         self.upload(route([(500,0,0,103),(500,0,0,108)]))
         self.start(); self.drive_to_wait()
         self.assertAlmostEqual(dll.test_float(3),90,delta=.01)
-        self.finetune(3,0,50,work=103)
+        self.finetune(53,0,50,work=103)
         self.assertEqual(dll.test_get(4),1)
         self.assertAlmostEqual(dll.test_float(0),.5,delta=.001)
         dll.test_finish(0,0,.5); self.step()
@@ -379,7 +396,7 @@ class RouteTests(unittest.TestCase):
                 self.setUp()
                 self.upload(route([(500,0,0,108)]))
                 self.start(); self.drive_to_wait()
-                self.finetune(30,-20,0,confidence=1000)
+                self.finetune(80,-20,0,confidence=1000)
                 if fault:
                     dll.test_control(4,4)
                     self.step()

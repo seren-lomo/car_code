@@ -3,11 +3,16 @@
 #include "arm_config.h"
 #include "chassis_debug.h"
 #include "chassis_trim.h"
+#include "chassis_heading.h"
 
 #define DEBOUNCE_MS 30U//软件滤波
 typedef struct { uint32_t changed; uint8_t raw, stable, consumed; } Key;
 static Key keys[2];
-#if !CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_1M_TEST_MODE
+#define CHASSIS_1M_DISTANCE_MM 950.0f
+#define CHASSIS_1M_RPM 80U
+static uint8_t forward_test_pending;
+#elif !CHASSIS_VISUAL_TRIM_TEST_MODE
 static uint8_t chord;//组合键,拒绝启动任何运动
 #endif
 volatile RouteKeysDebug_t route_keys_debug;
@@ -22,7 +27,9 @@ void RouteKeys_Init(void)
     uint8_t i;
     RouteKeysDebug_t empty={0};
     route_keys_debug=empty;
-#if !CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_1M_TEST_MODE
+    forward_test_pending=0U;
+#elif !CHASSIS_VISUAL_TRIM_TEST_MODE
     chord=0U;
 #endif
     for(i=0U;i<2U;i++) {
@@ -40,7 +47,17 @@ void RouteKeys_Task(void)
     uint32_t now=HAL_GetTick();
     raw[0]=level(0U); raw[1]=level(1U);
     key0_level=raw[0]; route_keys_debug.key1_level=raw[1];
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_1M_TEST_MODE
+    route_keys_debug.both_pressed=(uint8_t)(raw[0]==0U && raw[1]==0U);
+    if(raw[1]==0U && (raw[0]==0U || Chassis_IsBusy())) keys[1].consumed=1U;
+    if(raw[0]==0U) {
+        forward_test_pending=0U;
+        if(Chassis_IsBusy()) {
+            Chassis_Stop();
+            chassis_debug.stop_request++;
+        }
+    }
+#elif CHASSIS_VISUAL_TRIM_TEST_MODE
     if(ChassisTrim_IsActive()) {
         for(i=0U;i<2U;i++) if(raw[i]==0U) keys[i].consumed=1U;
         route_keys_debug.pending_area=0U;
@@ -65,7 +82,10 @@ void RouteKeys_Task(void)
         keys[i].stable=raw[i];// 持续 30ms 没变，认定为稳定电平
         if(raw[i]!=0U) { keys[i].consumed=0U; continue; }
         if(i==0U) key0_press_count++; else route_keys_debug.key1_press_count++;
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_1M_TEST_MODE
+        if(i==1U && !keys[i].consumed && raw[0]!=0U && keys[0].stable!=0U)
+            forward_test_pending=1U;
+#elif CHASSIS_VISUAL_TRIM_TEST_MODE
         if(!keys[i].consumed && !ChassisTrim_IsActive() && !route_keys_debug.pending_area)
             route_keys_debug.pending_area=1U;
         else route_keys_debug.ignored_presses++;
@@ -80,7 +100,12 @@ void RouteKeys_Task(void)
 #endif
         keys[i].consumed=1U;// 处理完毕，标记为已消费
     }
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_1M_TEST_MODE
+    if(forward_test_pending && raw[1]!=0U && keys[1].stable!=0U) {
+        forward_test_pending=0U;
+        (void)Chassis_MoveForwardHold(CHASSIS_1M_DISTANCE_MM, CHASSIS_1M_RPM);
+    }
+#elif CHASSIS_VISUAL_TRIM_TEST_MODE
     if(route_keys_debug.pending_area && raw[0]!=0U && raw[1]!=0U &&
        keys[0].stable!=0U && keys[1].stable!=0U) {
         RouteResult_t result=ChassisTrim_Begin();

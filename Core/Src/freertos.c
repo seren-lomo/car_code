@@ -30,6 +30,7 @@
 #include "chassis_heading.h"
 #include "route.h"
 #include "route_uart.h"
+#include "arm_config.h"
 #include "arm_work.h"
 #include "route_keys.h"
 /* USER CODE END Includes */
@@ -167,10 +168,14 @@ void StartRobotTask(void const * argument)
   /* USER CODE BEGIN StartRobotTask */
   for (;;)
   {
-    RouteKeys_Task(); /* KEY0 area 2 / stop; KEY1 area 1. */
+    RouteKeys_Task(); /* Debounced keys for the selected firmware mode. */
     Chassis_DebugTask(); /* Watch telemetry; legacy key tests disabled. */
+#if CHASSIS_1M_TEST_MODE
+    Chassis_Task();
+#else
     Route_Task(); /* Sole route and chassis motion owner. */
     ArmWork_Task(); /* Shared CAN1 arm IDs 5/6/7; same RobotTask owns all CAN sends. */
+#endif
     osDelay(1);
   }
   /* USER CODE END StartRobotTask */
@@ -190,7 +195,9 @@ void StartCommTask(void const * argument)
   for(;;)
   {
     IMU_Task();
+#if !CHASSIS_1M_TEST_MODE
     RouteUART_Task();
+#endif
     osDelay(2);
   }
   /* USER CODE END StartCommTask */

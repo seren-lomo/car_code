@@ -69,11 +69,11 @@ class TrimTests(unittest.TestCase):
     def test_movement_replay_heading_and_odometry(self):
         DLL.test_raw_yaw(92)
         session = self.session((1,))
-        self.command(session,1,P.TRIM_MOVE,30,-20)
+        self.command(session,1,P.TRIM_MOVE,80,-20)
         self.assertEqual((DLL.test_get(30),DLL.test_get(4),DLL.test_float(0)),(2,2,30))
         self.assertEqual(DLL.test_float(6),92)
-        self.command(session,1,P.TRIM_MOVE,30,-20)
-        self.command(session,1,P.TRIM_MOVE,30,-21,wanted=8)
+        self.command(session,1,P.TRIM_MOVE,80,-20)
+        self.command(session,1,P.TRIM_MOVE,80,-21,wanted=8)
         self.command(session,2,P.TRIM_MOVE,0,10,wanted=5)
         self.command(session,2,P.TRIM_COMPLETE,wanted=5)
         self.key((0,1),0); self.key((0,1),1)
@@ -87,12 +87,25 @@ class TrimTests(unittest.TestCase):
         self.assertEqual(self.command(session,0,P.TRIM_QUERY)[-1]['state_name'],'SETTLED')
         self.assertEqual((DLL.test_float(4),DLL.test_float(5)),(29,-19))
         self.command(session,2,P.TRIM_MOVE,0,4)
-        self.command(session,1,P.TRIM_MOVE,30,-20)  # Replay an older accepted ID.
+        self.command(session,1,P.TRIM_MOVE,80,-20)  # Replay an older accepted ID.
         self.assertEqual(DLL.test_get(3),3)
         DLL.test_finish(0,4,0); DLL.test_robot_step(5)
         self.command(session,3,P.TRIM_COMPLETE)
         self.command(session,3,P.TRIM_COMPLETE)
         self.assertEqual(DLL.test_get(3),3)
+
+    def test_forward_compensation_applies_only_above_50_mm(self):
+        session = self.session()
+        self.assertEqual(self.command(session,1,P.TRIM_MOVE)[-1]['state_name'],'SETTLED')
+        self.assertEqual(DLL.test_get(3),0)
+        cases = ((-50,-50),(-25,-25),(25,25),(50,50),(-51,-1),(80,30))
+        for cmd, (dx, expected) in enumerate(cases, start=2):
+            with self.subTest(dx=dx):
+                self.command(session,cmd,P.TRIM_MOVE,dx)
+                self.assertEqual((DLL.test_get(4),DLL.test_float(0)),(2,expected))
+                DLL.test_finish(expected,0,0)
+                DLL.test_robot_step(5)
+                self.assertEqual(DLL.test_get(30),3)
 
     def test_limits_safety_and_route_isolation(self):
         self.command(1,1,P.TRIM_MOVE,3,0,wanted=6)
@@ -118,7 +131,7 @@ class TrimTests(unittest.TestCase):
             with self.subTest(reason=reason):
                 self.setUp()
                 session = self.session()
-                self.command(session,1,P.TRIM_MOVE,30,-20)
+                self.command(session,1,P.TRIM_MOVE,80,-20)
                 if reason == 'STOP':
                     self.exchange(P.STOP,struct.pack('<I',0),0)
                 elif reason == 'CHASSIS':
@@ -132,7 +145,7 @@ class TrimTests(unittest.TestCase):
                     DLL.test_robot_step(600)
                 status=self.command(session,0,P.TRIM_QUERY)[-1]
                 self.assertEqual((status['state_name'],status['reason_name']),('FAULT',reason))
-                self.command(session,1,P.TRIM_MOVE,30,-20,wanted=7)
+                self.command(session,1,P.TRIM_MOVE,80,-20,wanted=7)
                 self.assertEqual(DLL.test_get(3),1)
                 self.assertFalse(DLL.test_get(5))
 

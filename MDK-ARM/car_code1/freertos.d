@@ -50,6 +50,7 @@ car_code1\freertos.o: ../Core/Inc/chassis_motion.h
 car_code1\freertos.o: ../Core/Inc/chassis_heading.h
 car_code1\freertos.o: ../Core/Inc/route.h
 car_code1\freertos.o: ../Core/Inc/route_uart.h
+car_code1\freertos.o: ../Core/Inc/arm_config.h
 car_code1\freertos.o: ../Core/Inc/arm_work.h
 car_code1\freertos.o: ../Core/Inc/arm_can.h
 car_code1\freertos.o: ../Core/Inc/route_keys.h
