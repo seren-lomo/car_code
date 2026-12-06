@@ -20,6 +20,7 @@ dll.test_float.restype = C.c_float
 dll.test_get.restype = C.c_uint32
 dll.test_finish.argtypes = [C.c_float, C.c_float, C.c_float]
 dll.test_raw_yaw.argtypes = [C.c_float]
+dll.test_average_raw_yaw.argtypes = [C.c_float]
 dll.test_control.argtypes = [C.c_uint32, C.c_uint32]
 dll.test_key.argtypes = [C.c_uint32, C.c_uint32]
 for name in ('test_feed', 'test_dma'):
@@ -221,6 +222,24 @@ class RouteTests(unittest.TestCase):
                 self.assertEqual(legs, [(1, expected)])
                 self.assertEqual(dll.test_get(0), 4)
 
+    def test_translation_uses_map_heading_instead_of_turn_residue(self):
+        self.upload(route([(0,500,90,0)]))
+        self.start()
+        self.assertEqual(dll.test_get(4),1)
+        dll.test_finish(0,0,89.25); self.step()
+        self.assertEqual(dll.test_get(4),2)
+        self.assertAlmostEqual(dll.test_float(3),89.25,delta=.01)
+        self.assertAlmostEqual(dll.test_float(7),-90,delta=.01)
+
+    def test_start_uses_averaged_raw_yaw_across_wrap(self):
+        dll.test_raw_yaw(179.75)
+        dll.test_average_raw_yaw(-180)
+        self.upload(route([(0,500,90,0)], initial=(0,0,90)))
+        self.start()
+        self.assertEqual(dll.test_get(4),2)
+        self.assertAlmostEqual(dll.test_float(3),90.25,delta=.01)
+        self.assertAlmostEqual(dll.test_float(7),-180,delta=.01)
+
     def test_duplicate_upload_start_and_work_completion(self):
         r = route()
         self.upload(r); self.start()
@@ -396,6 +415,27 @@ class RouteTests(unittest.TestCase):
 
         self.finetune(0,0,0,confidence=1000,work=106)
         self.assertEqual((dll.test_float(1),dll.test_float(2)),(500,0))
+
+    def test_vision_confirmation_reanchors_heading_without_turning(self):
+        for work_heading_enabled, expected_yaw in ((1,90),(0,15)):
+            with self.subTest(work_heading_enabled=work_heading_enabled):
+                self.setUp()
+                dll.test_control(8,work_heading_enabled)
+                self.upload(route([(0,0,15,103)]))
+                self.start(); self.drive_to_wait()
+                raw_yaw = -expected_yaw + .25
+                dll.test_raw_yaw(raw_yaw)
+                before = dll.test_get(3)
+                self.finetune(0,0,25,confidence=999,work=103)
+                self.assertAlmostEqual(dll.test_float(3),expected_yaw-.25,delta=.01)
+                reply = self.finetune(0,0,25,confidence=1000,work=103)
+                self.assertEqual(reply['phase'],4)
+                self.assertEqual(dll.test_get(3),before)
+                self.assertAlmostEqual(dll.test_float(3),expected_yaw,delta=.01)
+
+                dll.test_raw_yaw(raw_yaw-.5)
+                self.finetune(0,0,0,confidence=999,work=103)
+                self.assertAlmostEqual(dll.test_float(3),expected_yaw+.5,delta=.01)
 
     def test_finetune_tracks_odometry_and_keeps_other_work_headings(self):
         self.upload(route([(500,0,0,103),(500,0,0,108)]))

@@ -17,6 +17,8 @@ debug=Debug.in_dll(lib,'imu_debug')
 watch=Data.in_dll(lib,'imu_data')
 lib.IMU_GetData.argtypes=[C.POINTER(Data)]
 lib.IMU_GetData.restype=C.c_uint8
+lib.IMU_GetAveragedRawYaw.argtypes=[C.POINTER(C.c_float)]
+lib.IMU_GetAveragedRawYaw.restype=C.c_uint8
 lib.test_feed.argtypes=[C.c_char_p,C.c_uint32]
 lib.test_tick.argtypes=[C.c_uint32]
 
@@ -57,7 +59,34 @@ d=process(packet(values=(0,0,32586))); near(d.total,179)
 lib.IMU_ZeroYaw(); d=process(packet(values=(0,0,32586)))
 near(d.yaw,0); near(d.total,0)
 d=process(packet(values=(0,0,-32586))); near(d.yaw,2); near(d.total,2)
+# The raw average crosses +/-180, updates with the newest frame, and
+# becomes unusable after a receive fault or a stale sample.
+reset()
+value=C.c_float(42)
+for raw in (32586,-32586,32586,-32586,32586,-32586,32586):
+    process(packet(values=(0,0,raw)))
+assert not lib.IMU_GetAveragedRawYaw(C.byref(value)) and value.value==42
+process(packet(values=(0,0,-32586)))
+assert lib.IMU_GetAveragedRawYaw(C.byref(value))
+near(abs(value.value),180)
+process(packet(values=(0,0,-32586)))
+assert lib.IMU_GetAveragedRawYaw(C.byref(value))
+near(value.value,-179.75)
+lib.test_tick(201)
+assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
+process(packet())
+assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
+for _ in range(7):
+    process(packet())
+assert lib.IMU_GetAveragedRawYaw(C.byref(value))
+lib.test_error(8,1)
+assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
+lib.IMU_Task()
+process(packet())
+assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
+
 # Freshness depends on angles, not gyro/unknown frames; getter checks time itself.
+reset(); process(packet())
 lib.test_tick(201); assert not data().online
 d=process(packet(0x52)); assert not d.online
 lib.test_tick(202); d=process(packet(values=(0,0,0)))

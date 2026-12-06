@@ -29,8 +29,8 @@ static UART_HandleTypeDef uart;
 static uint32_t tick, mask, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, tx_hang;
 static uint8_t *rx_dest, online;
 static uint16_t rx_size;
-static float raw_yaw, amount;
-static uint8_t action, fine_tune_result;
+static float raw_yaw, average_raw_yaw, amount;
+static uint8_t action, fine_tune_result, have_average_raw_yaw;
 static uint8_t tx_capture[65536];
 
 uint32_t HAL_GetTick(void) { return tick; }
@@ -57,6 +57,13 @@ HAL_StatusTypeDef HAL_UART_Transmit_IT(UART_HandleTypeDef *u, const uint8_t *p, 
 }
 uint8_t IMU_GetData(IMU_Data_t *out)
 { IMU_Data_t v={0}; v.angle_deg[2]=raw_yaw; v.online=online; *out=v; return online; }
+uint8_t IMU_GetAveragedRawYaw(float *out)
+{
+    if(!have_average_raw_yaw) return 0U;
+    *out=average_raw_yaw;
+    return 1U;
+}
+void Chassis_HeadingSetTargetRawYaw(float yaw) { chassis_heading.target_yaw_deg=yaw; }
 uint8_t Chassis_IsBusy(void) { return chassis_motion.state==CHASSIS_RUNNING; }
 void Chassis_Stop(void) { stops++; chassis_motion.state=CHASSIS_STOPPED; }
 void Chassis_Task(void) {}
@@ -93,6 +100,7 @@ EX void test_init(void)
     route_uart_debug=d; chassis_motion=m;
     tick=mask=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
     online=1; raw_yaw=0; action=fine_tune_result=0; amount=0;
+    have_average_raw_yaw=0U;
     chassis_heading_config.imu_yaw_sign=-1;
     chassis_heading_config.distance_tolerance_mm=3;
     chassis_heading_config.yaw_tolerance_deg=1;
@@ -143,6 +151,7 @@ EX void test_control(uint32_t key, uint32_t value)
     }
 }
 EX void test_raw_yaw(float value) { raw_yaw=value; }
+EX void test_average_raw_yaw(float value) { average_raw_yaw=value; have_average_raw_yaw=1U; }
 EX uint32_t test_get(uint32_t key)
 {
     switch(key) {
@@ -175,6 +184,7 @@ EX float test_float(uint32_t key)
     switch(key) {
     case 0:return amount; case 1:return route_status.estimated_x_mm;
     case 2:return route_status.estimated_y_mm; case 3:return route_status.map_yaw_deg;
+    case 7:return chassis_heading.target_yaw_deg;
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     case 4:return chassis_trim_status.forward_mm; case 5:return chassis_trim_status.left_mm;
     case 6:return trim_reference_yaw;

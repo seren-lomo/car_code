@@ -8,11 +8,12 @@
 typedef struct {
     float distance_kp;           /* motor RPM / mm, default 0.20 */
     float yaw_kp;                /* differential motor RPM / degree, default 1.5 */
-    float yaw_kd;                /* differential RPM / (degree/s), default 0 */
+    float yaw_kd;                /* differential RPM / (degree/s), default 0.05 */
     float max_correction_rpm;    /* default 12 RPM */
     float ramp_rpm_per_s;        /* software acceleration limit, current default 60 */
     float distance_tolerance_mm; /* default 3 mm of wheel odometry */
-    float yaw_tolerance_deg;     /* default 1 degree */
+    float yaw_tolerance_deg;     /* In-place turn tolerance, default 1 degree. */
+    float hold_yaw_tolerance_deg; /* Translation deadband, default 0.15 degree. */
     float max_yaw_error_deg;     /* default 20 degrees: fault stop */
     int8_t imu_yaw_sign;         /* Vehicle default -1; +1 if raw yaw grows on CCW turn. */
 } ChassisHeadingConfig_t;
@@ -70,6 +71,8 @@ ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t 
 ChassisResult_t Chassis_TrimTranslate(ChassisFineAxis_t axis, float mm, uint16_t rpm, float raw_yaw);
 ChassisResult_t Chassis_MoveForwardHold(float mm, uint16_t max_rpm);
 ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm);
+/* RobotTask: override the raw IMU heading held by the active translation/path. */
+void Chassis_HeadingSetTargetRawYaw(float raw_yaw_deg);
 /* Relative in-place turn, +CCW/left, -CW/right, up to +/-360 degrees.
  * max_rpm is a wheel motor RPM limit, not a chassis angular velocity.
  * Uses signed continuous progress, so +180 and -180 keep their requested direction.

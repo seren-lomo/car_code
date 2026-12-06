@@ -9,7 +9,7 @@ try {
         & (Join-Path $ClangDir 'clang.exe') -c -std=c99 -ffreestanding -fno-stack-protector -include tests/imu/mock.h -ICore/Inc -Iimu $unit[0] -o "tests/imu/$($unit[1]).obj"
         if ($LASTEXITCODE -ne 0) { throw 'IMU host compilation failed' }
     }
-    & (Join-Path $ClangDir 'lld.exe') -flavor link /dll /noentry /nodefaultlib /export:IMU_Task /export:IMU_GetData /export:IMU_ZeroYaw /export:imu_debug /export:imu_data /out:tests/imu/imu_test.dll tests/imu/imu.obj tests/imu/harness.obj
+    & (Join-Path $ClangDir 'lld.exe') -flavor link /dll /noentry /nodefaultlib /export:IMU_Task /export:IMU_GetData /export:IMU_GetAveragedRawYaw /export:IMU_ZeroYaw /export:imu_debug /export:imu_data /out:tests/imu/imu_test.dll tests/imu/imu.obj tests/imu/harness.obj
     if ($LASTEXITCODE -ne 0) { throw 'IMU host link failed' }
     & $PythonExe tests/imu/run_tests.py
     if ($LASTEXITCODE -ne 0) { throw 'IMU tests failed' }

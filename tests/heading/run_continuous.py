@@ -13,6 +13,8 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT/'tools'))
 import route_client as P
 
+MAP_HOLD_CASES = ('hold_path_forward', 'hold_path_left', 'hold_leg_forward', 'hold_leg_left')
+
 
 def run(name):
     lib = C.CDLL(str(Path(__file__).with_name('heading_test.dll')))
@@ -25,7 +27,7 @@ def run(name):
     lib.plant_feed.argtypes = [C.c_void_p, C.c_uint16]
     lib.plant_init()
     if name != 'mission16':
-        lib.plant_control(12,1)
+        lib.plant_control(12, int(not name.startswith('hold_leg')))
     seq = 0
 
     def send(kind, payload=b''):
@@ -46,6 +48,33 @@ def run(name):
         route_id = 1793701103
         expected = [1, 3, 4, 6, 8, 9, 11, 15]
         point_count = 16
+    elif name in MAP_HOLD_CASES:
+        # The 50 mm stop-compensation fixture makes this a 1 m move.
+        x, y = (-1050, 0) if name.endswith('left') else (0, 1050)
+        r = dict(route_id=1, initial_pose=dict(x_mm=0, y_mm=0, yaw_deg=0),
+                 points=[dict(x_mm=x, y_mm=y, yaw_deg=90, move_rpm=30, turn_rpm=15, work_id=0)])
+        send(P.UPLOAD, P.upload_payload(r))
+        send(P.START, struct.pack('<I', 1))
+        assert lib.plant_get(9) == 1
+        move_phase = 5 if name.startswith('hold_path') else (3 if name.endswith('left') else 2)
+        hold_ms, max_settled_error = 0, 0.0
+        for _ in range(3500):
+            lib.plant_step(10)
+            state, phase = lib.plant_get(0), lib.plant_get(9)
+            if state == 4:
+                break
+            assert state == 2, (name, state, lib.plant_get(2), lib.plant_get(3))
+            if phase == move_phase:
+                hold_ms += 10
+                if hold_ms > 2000:
+                    max_settled_error = max(max_settled_error, abs(lib.plant_float(8)))
+        assert lib.plant_get(0) == 4 and hold_ms > 3000, (name, lib.plant_get(0), hold_ms)
+        assert max_settled_error <= 0.3, (name, max_settled_error)
+        actual_x, actual_y = lib.plant_float(16), lib.plant_float(17)
+        expect_x, expect_y = (-1000, 0) if name.endswith('left') else (0, 1000)
+        assert math.hypot(actual_x-expect_x, actual_y-expect_y) < 10, (name, actual_x, actual_y)
+        print(f'{name}: PASS, max heading error after 2 s = {max_settled_error:.3f} degrees')
+        return
     else:
         points = {
             'straight': [(0, 200, 100, 0), (0, 930, 100, 0), (0, 1050, 20, 1)],
@@ -231,7 +260,7 @@ if __name__ == '__main__':
     if len(sys.argv) > 1:
         run(sys.argv[1])
     else:
-        for case in ('straight', 'corner', 'reverse', 'duplicate', 'shortfast', 'optimized16',
+        for case in (*MAP_HOLD_CASES, 'straight', 'corner', 'reverse', 'duplicate', 'shortfast', 'optimized16',
                      'stop', 'imu_lost', 'feedback_lost', 'yaw_correction', 'calibration', 'heading_change',
                      'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu','work_fine_tune'):
             subprocess.run([sys.executable, __file__, case], check=True)

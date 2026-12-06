@@ -17,10 +17,10 @@
 #define TYPE_UPLOAD_FOR_AREA 0x16U
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
-#define ROUTE_TRAVEL_MAX_RPM 180U
-#define SECOND_WORK_APPROACH_RPM 50U
+#define ROUTE_TRAVEL_MAX_RPM 250U
+#define SECOND_WORK_APPROACH_RPM 100U
 #define ROUTE_STOP_COMPENSATION_THRESHOLD_MM 200.0f
-#define ROUTE_STOP_COMPENSATION_MM 50.0f
+#define ROUTE_STOP_COMPENSATION_MM 0.0f
 #define FINE_TUNE_TRANSLATION_LIMIT_MM 150L
 #define FINE_TUNE_MIN_TRANSLATION_MM 3L
 #define FINE_TUNE_YAW_LIMIT_CDEG 1500
@@ -55,7 +55,7 @@ static uint8_t last_work_result, have_last_work;
 static float initial_map_yaw, anchor_raw_yaw, anchor_map_yaw, leg_yaw;
 static struct {
     uint16_t sequence;
-    uint8_t accepted, step, moving, yaw_adjusted;
+    uint8_t accepted, step, moving;
 } fine_tune;
 static int8_t imu_sign;
 static uint8_t motion_inhibit;
@@ -92,6 +92,9 @@ static void body_to_map(float f, float l, float yaw, float *dx, float *dy)
 
 static float map_heading(float raw_yaw)
 { return wrap(anchor_map_yaw+wrap(raw_yaw-anchor_raw_yaw)*imu_sign); }
+
+static float map_to_raw_heading(float map_yaw)
+{ return wrap(anchor_raw_yaw+wrap(map_yaw-anchor_map_yaw)*imu_sign); }
 
 uint16_t Route_CRC16(const uint8_t *data, uint16_t count)
 {
@@ -142,7 +145,7 @@ void Route_Init(void)
     route_start_area=empty_area; route_work_heading_active=0U;
     rx_head=rx_tail=used=route_length=event_sequence=0U;
     rx_broken=have_last_work=motion_inhibit=0U; highest_id=0U;
-    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    fine_tune.accepted=0U;
     stop_goal.valid=0U;
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     ChassisTrim_Init();
@@ -323,7 +326,8 @@ RouteResult_t Route_Start(uint32_t route_id)
         !(absf(work_heading.home_offset_deg)<=180.0f)))) return ROUTE_BAD_VALUE;
     if(!IMU_GetData(&imu)) return ROUTE_BAD_STATE;
     imu_sign=chassis_heading_config.imu_yaw_sign;
-    anchor_raw_yaw=imu.angle_deg[2]; initial_map_yaw=anchor_map_yaw=route_status.map_yaw_deg;
+    if(!IMU_GetAveragedRawYaw(&anchor_raw_yaw)) anchor_raw_yaw=imu.angle_deg[2];
+    initial_map_yaw=anchor_map_yaw=route_status.map_yaw_deg;
     travel_yaw=anchor_map_yaw; route_work_heading_active=0U;
     if(work_heading.enabled) {
         for(i=0U;i<route_status.point_count;i++) {
@@ -331,7 +335,7 @@ RouteResult_t Route_Start(uint32_t route_id)
             if((p.flags & ROUTE_POINT_WORK) && known_work(p.work_id)) { route_work_heading_active=1U; break; }
         }
     }
-    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    fine_tune.accepted=0U;
     stop_goal.valid=0U;
     route_status.state=ROUTE_RUNNING; route_status.phase=0U;
     event(2U); return ROUTE_OK;
@@ -340,7 +344,7 @@ RouteResult_t Route_Start(uint32_t route_id)
 
 static void next_point(void)
 {
-    fine_tune.accepted=fine_tune.yaw_adjusted=0U;
+    fine_tune.accepted=0U;
     if(stop_goal.valid && stop_goal.point_index==route_status.point_index) stop_goal.valid=0U;
     route_status.completed_points++; event(8U);
     route_status.point_index++; route_status.work_id=0U; route_status.phase=0U;
@@ -383,11 +387,9 @@ static void finish_fine_tune(const IMU_Data_t *imu)
         point_at(route_status.point_index,&goal);
         route_status.estimated_x_mm=(float)goal.x_mm;
         route_status.estimated_y_mm=(float)goal.y_mm;
-        if(fine_tune.yaw_adjusted) {
-            anchor_raw_yaw=imu->angle_deg[2];
-            anchor_map_yaw=route_work_heading_active ? work_yaw(&goal) : goal.yaw_cdeg*0.01f;
-            route_status.map_yaw_deg=travel_yaw=anchor_map_yaw;
-        }
+        anchor_raw_yaw=imu->angle_deg[2];
+        anchor_map_yaw=route_work_heading_active ? work_yaw(&goal) : goal.yaw_cdeg*0.01f;
+        route_status.map_yaw_deg=travel_yaw=anchor_map_yaw;
     }
     route_status.phase=4U;
 }
@@ -575,6 +577,7 @@ static uint8_t start_path(const RoutePoint_t *first)
     }
     path_base_x=route_status.estimated_x_mm; path_base_y=route_status.estimated_y_mm;
     if(Chassis_PathStart()!=CHASSIS_OK) return 0U;
+    Chassis_HeadingSetTargetRawYaw(map_to_raw_heading(route_status.target_yaw_deg));
     stop_goal.x_mm=previous_x; stop_goal.y_mm=previous_y;
     stop_goal.point_index=end; stop_goal.valid=1U;
     route_status.phase=5U;
@@ -598,7 +601,6 @@ static void execute_fine_tune(void)
         if(fine_tune.step==1U) {
             yaw=wrap(leg_yaw+chassis_heading.turned_deg*0.5f);
             travel_yaw=route_status.map_yaw_deg;
-            fine_tune.yaw_adjusted=1U;
         }
         body_to_map(chassis_heading.forward_mm,chassis_heading.left_mm,yaw,&dx,&dy);
         route_status.estimated_x_mm+=dx; route_status.estimated_y_mm+=dy;
@@ -703,8 +705,8 @@ static void execute(void)//
     yaw_error=wrap(route_status.target_yaw_deg-route_status.map_yaw_deg);
     if(yaw_error== -180.0f) yaw_error=180.0f;
     leg_yaw=route_status.map_yaw_deg;
-    /* Orient to the waypoint's map heading first, then approach using its
-     * current body frame. Re-plan from measured wheel progress after each leg. */
+    /* Orient to the waypoint's map heading first, then use that heading
+     * for both the translation frame and the IMU hold target. */
     if(absf(yaw_error)>active_config.heading_tolerance_deg) {
         route_status.phase=1U; result=Chassis_TurnRelative(yaw_error,goal.turn_rpm);
     } else {
@@ -717,6 +719,7 @@ static void execute(void)//
             } else next_point();
             return;
         }
+        leg_yaw=route_status.target_yaw_deg;
         if(!have_stop_goal) {
             if(start_path(&goal)) return;
             stop_goal.x_mm=(float)goal.x_mm; stop_goal.y_mm=(float)goal.y_mm;
@@ -734,6 +737,8 @@ static void execute(void)//
         if(amount>CHASSIS_MAX_DISTANCE_MM) amount=CHASSIS_MAX_DISTANCE_MM;
         else if(amount< -CHASSIS_MAX_DISTANCE_MM) amount=-CHASSIS_MAX_DISTANCE_MM;
         result=route_status.phase==2U?Chassis_MoveForwardHold(amount,goal.move_rpm):Chassis_MoveLeftHold(amount,goal.move_rpm);
+        if(result==CHASSIS_OK)
+            Chassis_HeadingSetTargetRawYaw(map_to_raw_heading(route_status.target_yaw_deg));
     }
     if(result!=CHASSIS_OK) route_fail(ROUTE_START_FAILED);
 }

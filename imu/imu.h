@@ -48,6 +48,8 @@ extern volatile uint8_t imu_zero_request; /* Set to 1 in Watch to zero next angl
 HAL_StatusTypeDef IMU_Init(void);  /* Once, after MX_UART5_Init(). */
 void IMU_Task(void);              /* One consumer only: CommTask, every 2 ms. */
 uint8_t IMU_GetData(IMU_Data_t *out); /* Snapshot; returns 1 only for fresh yaw. */
+/* Returns 1 after eight consecutive valid yaw frames with a fresh latest sample. */
+uint8_t IMU_GetAveragedRawYaw(float *out_yaw_deg);
 void IMU_ZeroYaw(void);           /* Software zero on next valid angle frame. */
 void IMU_UART_RxCpltCallback(UART_HandleTypeDef *uart);
 void IMU_UART_ErrorCallback(UART_HandleTypeDef *uart);

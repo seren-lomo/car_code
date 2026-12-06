@@ -4,6 +4,7 @@
 #define RX_SIZE 512U
 #define RX_MASK (RX_SIZE - 1U)
 #define FRAME_SIZE 11U
+#define YAW_SAMPLE_COUNT 8U
 
 volatile IMU_Data_t imu_data;
 volatile IMU_Debug_t imu_debug;
@@ -18,6 +19,8 @@ static uint8_t initialized;
 static uint8_t frame[FRAME_SIZE], frame_used;
 static uint8_t have_previous;
 static float previous_yaw, yaw_zero;
+static float yaw_samples[YAW_SAMPLE_COUNT];
+static uint8_t yaw_sample_next, yaw_sample_count;
 
 static float wrap_angle(float angle)
 {
@@ -49,6 +52,7 @@ HAL_StatusTypeDef IMU_Init(void)
     imu_debug = empty_debug;
     rx_head = rx_tail = 0U;
     rx_fault = frame_used = have_previous = 0U;
+    yaw_sample_next = yaw_sample_count = 0U;
     yaw_zero = previous_yaw = 0.0f;
     imu_zero_request = 0U;
     initialized = 1U;
@@ -109,6 +113,10 @@ static void accept_frame(uint32_t tick)
         for (axis = 0U; axis < 3U; axis++)
             imu_data.angle_deg[axis] = frame_i16((uint8_t)(2U + axis * 2U)) * (180.0f / 32768.0f);
         yaw = imu_data.angle_deg[2];
+        if (!continuous) yaw_sample_count = 0U;
+        yaw_samples[yaw_sample_next] = yaw;
+        yaw_sample_next = (uint8_t)((yaw_sample_next + 1U) % YAW_SAMPLE_COUNT);
+        if (yaw_sample_count < YAW_SAMPLE_COUNT) yaw_sample_count++;
         if (imu_zero_request) {
             yaw_zero = yaw;
             imu_zero_request = 0U;
@@ -171,6 +179,7 @@ void IMU_Task(void)
             __set_PRIMASK(key);
             if (fault) {
                 frame_used = have_previous = 0U;
+                yaw_sample_count = 0U;
                 imu_data.valid_mask = 0U;
             }
             break;
@@ -200,6 +209,31 @@ uint8_t IMU_GetData(IMU_Data_t *out)
         ((uint32_t)(HAL_GetTick() - out->angle_tick) <= IMU_TIMEOUT_MS);
     __set_PRIMASK(key);
     return out->online;
+}
+
+uint8_t IMU_GetAveragedRawYaw(float *out_yaw_deg)
+{
+    float samples[YAW_SAMPLE_COUNT], sum = 0.0f, first;
+    uint32_t key;
+    uint8_t i, index;
+    if (out_yaw_deg == 0) return 0U;
+    key = __get_PRIMASK();
+    __disable_irq();
+    if (rx_fault || yaw_sample_count != YAW_SAMPLE_COUNT ||
+        (uint32_t)(HAL_GetTick() - imu_data.angle_tick) > IMU_TIMEOUT_MS) {
+        __set_PRIMASK(key);
+        return 0U;
+    }
+    index = yaw_sample_next;
+    for (i = 0U; i < YAW_SAMPLE_COUNT; i++) {
+        samples[i] = yaw_samples[index];
+        index = (uint8_t)((index + 1U) % YAW_SAMPLE_COUNT);
+    }
+    __set_PRIMASK(key);
+    first = samples[0];
+    for (i = 1U; i < YAW_SAMPLE_COUNT; i++) sum += wrap_angle(samples[i] - first);
+    *out_yaw_deg = wrap_angle(first + sum / (float)YAW_SAMPLE_COUNT);
+    return 1U;
 }
 
 void IMU_ZeroYaw(void)
