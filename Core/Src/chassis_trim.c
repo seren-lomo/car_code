@@ -11,7 +11,6 @@
 #define TRIM_COMMAND_BYTES 17U
 #define TRIM_STATUS_BYTES 14U
 #define TRIM_MAX_MOVE_MM 150L
-#define TRIM_MOVE_RPM 20U
 #define TRIM_WATCHDOG_MS 2000U
 #define TRIM_MAX_MOVES 32U
 
@@ -202,7 +201,7 @@ void ChassisTrim_Task(void)
     while(active_axis<=CHASSIS_FINE_LEFT) {
         int32_t distance=active_axis==CHASSIS_FINE_FORWARD ? command->dx : command->dy;
         if(!distance) { active_axis++; continue; }
-        result=Chassis_TrimTranslate((ChassisFineAxis_t)active_axis,(float)distance,TRIM_MOVE_RPM,raw_heading);
+        result=Chassis_TrimTranslate((ChassisFineAxis_t)active_axis,(float)distance,CHASSIS_FINE_MOVE_RPM,raw_heading);
         if(result!=CHASSIS_OK) { abort_trim(TRIM_REASON_CHASSIS); return; }
         axis_running=1U;
         return;

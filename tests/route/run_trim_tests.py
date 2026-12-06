@@ -102,6 +102,7 @@ class TrimTests(unittest.TestCase):
             with self.subTest(dx=dx):
                 self.command(session,cmd,P.TRIM_MOVE,dx)
                 self.assertEqual((DLL.test_get(4),DLL.test_float(0)),(2,dx))
+                self.assertEqual(DLL.test_get(31),30)
                 DLL.test_finish(dx,0,0)
                 DLL.test_robot_step(5)
                 self.assertEqual(DLL.test_get(30),3)

@@ -10,7 +10,7 @@
 #define STOP_SPEED_RPM 1
 
 volatile ChassisConfig_t chassis_config = {
-    {1, 2, 4, 3}, {1, -1, 1, -1}, 76.0f, 1.0f, 200, 16, 0.94f, 0.94f
+    {1, 2, 4, 3}, {1, -1, 1, -1}, 76.0f, 1.0f, 200, 16, 0.94f, 1.04f
 };
 volatile ChassisMotion_t chassis_motion;
 static ChassisConfig_t active_config;

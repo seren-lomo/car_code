@@ -263,12 +263,26 @@ class RouteTests(unittest.TestCase):
     def test_full_validation_before_commit(self):
         self.upload()
         bad = bytearray(P.upload_payload(route(route_id=2)))
-        struct.pack_into('<H', bad, 20+20+12, 0xffff)  # invalid LAST point
+        struct.pack_into('<H', bad, 20+20+18, 0xffff)  # invalid flags on the last point
         self.request(P.UPLOAD, bad, 4)
         self.assertEqual(dll.test_get(2), 1)
         self.assertEqual(dll.test_get(3), 0)
         r = route(); r['points'][0]['x_mm'] += 1
         self.upload(r, code=8)
+
+    def test_route_speed_uses_firmware_values_for_every_point(self):
+        payload = bytearray(P.upload_payload(route([(300,0,0,0),(300,300,90,0)])))
+        struct.pack_into('<HH', payload, 20+12, 0, 65535)
+        struct.pack_into('<HH', payload, 20+20+12, 17, 52)
+        self.request(P.UPLOAD,payload)
+        self.start()
+        self.assertEqual((dll.test_get(4),dll.test_get(31)),(2,40))
+        dll.test_finish(dll.test_float(0),0,0); self.step(count=4)
+        self.assertEqual((dll.test_get(4),dll.test_get(31)),(1,25))
+        dll.test_finish(0,0,90); self.step()
+        self.assertEqual(dll.test_get(31),40)
+        self.drive_to_wait()
+        self.assertEqual(dll.test_get(0),4)
 
     def test_dma_continuous_maximum_route_and_stale_idle(self):
         r = route([(i*10, 0, 0, 0) for i in range(64)])
@@ -368,15 +382,16 @@ class RouteTests(unittest.TestCase):
     def test_home_finetune_then_finish(self):
         self.upload(route([(500,0,0,108)]))
         self.start(); self.drive_to_wait()
+        move_count = dll.test_get(3)
         reply = self.finetune(80,-20,0,confidence=1000)
         self.assertEqual((reply['state'],reply['phase']),(3,7))
         sequence = self.seq
-        self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,80))
+        self.assertEqual((dll.test_get(4),dll.test_float(0),dll.test_float(8)),(4,80,-20))
+        self.assertEqual(dll.test_get(31),30)
         self.finetune(80,-20,0,confidence=1000,code=5)
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0),5)
-        dll.test_finish(80,0,0); self.step()
-        self.assertEqual((dll.test_get(4),dll.test_float(0)),(3,-20))
-        dll.test_finish(0,-20,0); self.step()
+        dll.test_finish(80,-20,0); self.step()
+        self.assertEqual(dll.test_get(3),move_count+1)
         self.assertEqual((dll.test_get(0),dll.test_get(27)),(3,4))
         self.assertEqual((dll.test_float(1),dll.test_float(2)),(500,0))
         before = dll.test_get(3)
@@ -387,19 +402,31 @@ class RouteTests(unittest.TestCase):
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0))
         self.assertEqual(dll.test_get(0),4)
 
+    def test_finetune_turn_completes_before_combined_xy(self):
+        self.upload(route([(0,0,0,108)]))
+        self.start(); self.drive_to_wait()
+        before=dll.test_get(3)
+        self.finetune(-35,22,100)
+        self.assertEqual((dll.test_get(4),dll.test_float(0)),(1,1))
+        dll.test_finish(0,0,1); self.step()
+        self.assertEqual((dll.test_get(4),dll.test_float(0),dll.test_float(8)),(4,-35,22))
+        dll.test_finish(-35,22,0); self.step()
+        self.assertEqual((dll.test_get(27),dll.test_get(3)),(4,before+2))
+
     def test_visual_micro_adjustment_uses_raw_distance(self):
         self.upload(route([(500,0,0,108)]))
-        self.start()
-        dll.test_finish(447,0,0); self.step()
+        self.start(); self.drive_to_wait()
         self.assertEqual(dll.test_get(0),3)
         before = dll.test_get(3)
+        x_before = dll.test_float(1)
         self.finetune(0,0,0)
         self.assertEqual(dll.test_get(3),before)
-        self.assertAlmostEqual(dll.test_float(1),447,delta=.01)
+        self.assertEqual(dll.test_float(1),x_before)
         for dx in (-150,-51,-50,25,50,51,80,150):
             with self.subTest(dx=dx):
                 self.finetune(dx,0,0)
                 self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,dx))
+                self.assertEqual(dll.test_get(31),30)
                 dll.test_finish(dx,0,0); self.step()
                 self.assertEqual(dll.test_get(27),4)
 

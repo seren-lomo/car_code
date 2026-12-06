@@ -6,7 +6,7 @@
 
 **工作区朝向扩展已启用：** 任务工作编号101～108按二维码/原料/粗加工/暂存自动到站转向，作业后保持朝向行驶；树莓派需支持 `phase=6`。朝向表、规则和配置见 [README_work_heading.md](README_work_heading.md)。
 
-底盘默认启用 [普通航点连续模式](README_continuous.md)，普通航点减速衔接，拐角衔接速度设为 4 RPM，工作点停稳等待。需要逐点停车时，在 START 前把 `route_continuous_enabled` 设为 0。全局平移上限由 `ROUTE_TRAVEL_MAX_RPM` 设置。
+底盘默认启用 [普通航点连续模式](README_continuous.md)，普通航点减速衔接，工作点停稳等待。需要逐点停车时，在 START 前把 `route_continuous_enabled` 设为 0。各路段由电控统一设置平移上限 `ROUTE_MOVE_RPM` 和原地转向上限 `ROUTE_TURN_RPM`，默认分别为 40、25 RPM。
 
 按键选区和扩展协议见 [README_start_area.md](README_start_area.md)。独立底盘微调的 KEY、报文及上位机用法见 [README_chassis_trim.md](README_chassis_trim.md)。
 
@@ -134,8 +134,8 @@ UPLOAD 路线头（20 bytes）：
 |---:|---|---|
 | 0 / 4 | x / y | i32，绝对地图 mm，±100000 |
 | 8 | heading | i32，绝对地图 0.01°，−18000～18000 |
-| 12 | move_rpm | u16，1～120，建议先 40 |
-| 14 | turn_rpm | u16，1～120，建议先 20；为轮子转速上限 |
+| 12 | move_rpm | u16，保留用于兼容旧上位机，控制器执行时忽略 |
+| 14 | turn_rpm | u16，保留用于兼容旧上位机，控制器执行时忽略 |
 | 16 | work_id | u16，通行点必须 0，工作点必须非 0 |
 | 18 | flags | u16，0=通行点，1=工作点，其他位必须 0 |
 

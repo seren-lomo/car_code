@@ -92,6 +92,7 @@ def run(name):
             'work_turn_stop': [(0,0,40,101)],
             'work_turn_imu': [(0,0,40,101)],
             'work_fine_tune': [(500,0,40,108)],
+            'work_fine_tune_xy': [(500,0,40,108)],
             'work_boundary': [(200, 0, 40, 1), (200, 0, 40, 2), (500, 0, 40, 3)],
             'pass_end': [(200, 0, 40, 0), (500, 0, 40, 0)],
             'shortcorner': [(200, 0, 120, 0), (210, 0, 120, 0),
@@ -113,7 +114,7 @@ def run(name):
     assert lib.plant_get(0) == 2, (name, 'route did not start', lib.plant_get(0))
     if name == 'straight':
         straight_limit = lib.plant_get(15)
-    if name == 'work_fine_tune':
+    if name in ('work_fine_tune', 'work_fine_tune_xy'):
         def wait_for_phase(phase):
             for _ in range(2000):
                 lib.plant_step(10)
@@ -125,6 +126,21 @@ def run(name):
 
         wait_for_phase(4)
         origin_x = lib.plant_float(16)
+        if name == 'work_fine_tune_xy':
+            origin_y = lib.plant_float(17)
+            completed_before = lib.plant_get(5)
+            sent_at = lib.plant_get(10)
+            send(P.VISION, struct.pack('<IHHii hH',1,0,108,51,-51,0,900))
+            assert lib.plant_get(9) == 7
+            lib.plant_step(1000)
+            assert lib.plant_get(9) == 7
+            assert lib.plant_float(16)-origin_x > 5 and lib.plant_float(17)-origin_y < -5
+            wait_for_phase(4)
+            x, y = lib.plant_float(16)-origin_x, lib.plant_float(17)-origin_y
+            assert 50 <= x <= 52 and -52 <= y <= -50, (x,y)
+            assert lib.plant_get(5) == completed_before+1
+            print(f'{name}: PASS, both axes moved together and settled in {(lib.plant_get(10)-sent_at)/1000:.2f}s')
+            return
         send(P.VISION, struct.pack('<IHHii hH',1,0,108,3,0,50,900))
         assert lib.plant_get(9)==7
         wait_for_phase(4)
@@ -172,6 +188,8 @@ def run(name):
     for _ in range(80000):
         lib.plant_step(10)
         state, index = lib.plant_get(0), lib.plant_get(1)
+        if state == 2 and lib.plant_get(9) == 5:
+            assert lib.plant_get(15) == 40, (name, index, lib.plant_get(15))
         if name=='mission16':
             phase=lib.plant_get(9)
             if phase==6 and last_phase!=6:
@@ -238,7 +256,7 @@ def run(name):
         assert lib.plant_get(5)==15,lib.plant_get(5)
         print('mission work turns:',mission_turns)
     if name == 'straight':
-        assert 60 < transitions[0][1] <= straight_limit <= 100 and transitions[1][1] > 5, transitions
+        assert 30 < transitions[0][1] <= straight_limit == 40 and transitions[1][1] > 5, transitions
         assert abs(lib.plant_float(4)-1050) <= 6  # Last segment is 120 mm.
     if name == 'pass_end':
         assert abs(lib.plant_float(0)-450) <= 6 and abs(lib.plant_float(3)-450) <= 6
@@ -262,5 +280,6 @@ if __name__ == '__main__':
     else:
         for case in (*MAP_HOLD_CASES, 'straight', 'corner', 'reverse', 'duplicate', 'shortfast', 'optimized16',
                      'stop', 'imu_lost', 'feedback_lost', 'yaw_correction', 'calibration', 'heading_change',
-                     'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu','work_fine_tune'):
+                     'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu',
+                     'work_fine_tune','work_fine_tune_xy'):
             subprocess.run([sys.executable, __file__, case], check=True)

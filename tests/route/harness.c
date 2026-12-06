@@ -29,8 +29,9 @@ static UART_HandleTypeDef uart;
 static uint32_t tick, mask, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, tx_hang;
 static uint8_t *rx_dest, online;
 static uint16_t rx_size;
-static float raw_yaw, average_raw_yaw, amount;
+static float raw_yaw, average_raw_yaw, amount, xy_left;
 static uint8_t action, fine_tune_result, have_average_raw_yaw;
+static uint16_t motion_rpm;
 static uint8_t tx_capture[65536];
 
 uint32_t HAL_GetTick(void) { return tick; }
@@ -71,14 +72,21 @@ static ChassisResult_t start(uint8_t a, float value, uint16_t rpm)
 {
     ChassisHeading_t empty={0};
     if(Chassis_IsBusy()) return CHASSIS_BUSY;
-    if(rpm==0 || rpm>120 || (a!=1 && (value>4000 || value< -4000))) return CHASSIS_INVALID;
-    action=a; amount=value; motions++; chassis_heading=empty;
+    if(rpm==0 || rpm>CHASSIS_MAX_RPM ||
+       (a!=1 && (value>CHASSIS_MAX_DISTANCE_MM || value< -CHASSIS_MAX_DISTANCE_MM))) return CHASSIS_INVALID;
+    action=a; amount=value; motion_rpm=rpm; motions++; chassis_heading=empty;
     chassis_motion.state=CHASSIS_RUNNING; chassis_motion.fault=0;
     return CHASSIS_OK;
 }
 ChassisResult_t Chassis_TurnRelative(float degrees, uint16_t rpm) { return start(1,degrees,rpm); }
 ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float value, uint16_t rpm)
 { return start(axis==CHASSIS_FINE_YAW ? 1U : (uint8_t)axis+2U,value,rpm); }
+ChassisResult_t Chassis_FineTuneXY(float forward, float left, uint16_t rpm)
+{
+    ChassisResult_t result=start(4,forward,rpm);
+    if(result==CHASSIS_OK) xy_left=left;
+    return result;
+}
 RouteResult_t Route_CheckFineTune(void) { return (RouteResult_t)fine_tune_result; }
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
 static float trim_reference_yaw;
@@ -100,6 +108,7 @@ EX void test_init(void)
     route_uart_debug=d; chassis_motion=m;
     tick=mask=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
     online=1; raw_yaw=0; action=fine_tune_result=0; amount=0;
+    motion_rpm=0;
     have_average_raw_yaw=0U;
     chassis_heading_config.imu_yaw_sign=-1;
     chassis_heading_config.distance_tolerance_mm=3;
@@ -174,6 +183,7 @@ EX uint32_t test_get(uint32_t key)
     case 25:return key0_press_count;
     case 26:return route_keys_debug.key1_press_count;
     case 27:return route_status.phase; case 28:return route_work_heading_active;
+    case 31:return motion_rpm;
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     case 29:return chassis_trim_status.session_id; case 30:return chassis_trim_status.state;
 #endif
@@ -185,6 +195,7 @@ EX float test_float(uint32_t key)
     case 0:return amount; case 1:return route_status.estimated_x_mm;
     case 2:return route_status.estimated_y_mm; case 3:return route_status.map_yaw_deg;
     case 7:return chassis_heading.target_yaw_deg;
+    case 8:return xy_left;
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     case 4:return chassis_trim_status.forward_mm; case 5:return chassis_trim_status.left_mm;
     case 6:return trim_reference_yaw;

@@ -18,7 +18,7 @@ static uint32_t tick, primask, key_level=1U;
 static uint32_t stops, syncs, velocity_commands, position_commands, max_command;
 static uint32_t invalid_batches, missing_function, missing_address, tx_fail_function;
 static uint8_t enabled[5], queued_mask, clog_address, stall_address;
-static uint8_t asymmetric, sensor_enabled=1U, negative_translation;
+static uint8_t asymmetric, sensor_enabled=1U, negative_translation, stall_all_wheels;
 static float commanded[5], buffered[5], speed[5], pos[5];
 static float yaw, true_forward, true_left, peak_error, world_x,world_y;
 static int8_t sensor_sign=1;
@@ -143,7 +143,7 @@ static void advance(uint32_t ms,uint8_t debug)
         tick++;
         for(a=1;a<=4;a++) {
             float gain=asymmetric ? ((a==1 || a==4)?0.96f:1.04f) : 1.0f;
-            float desired=enabled[a] && stall_address!=a ? commanded[a]*gain : 0.0f;
+            float desired=enabled[a] && stall_address!=a && !stall_all_wheels ? commanded[a]*gain : 0.0f;
             speed[a] += 0.1f*(desired-speed[a]);
             pos[a] += speed[a]*(65536.0f/60000.0f);
             if(request_function[a] && (int32_t)(tick-requests[a])>=0) {
@@ -484,6 +484,38 @@ __declspec(dllexport) int run_case(int test)
         finish(5000);
         CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==8,462);
         CHECK(chassis_heading.turned_deg < -20 && chassis_heading.remaining_turn_deg>110,463);
+    } else if(test>=47 && test<=50) {
+        float deadline_distance=test==48 ? 50.0f : 12.0f;
+        CHECK(Chassis_PathBuild(),470);
+        if(test==50) CHECK(Chassis_PathAppend(150,0,30,0),471);
+        CHECK(Chassis_PathAppend(500,0,30,1),472);
+        CHECK(Chassis_PathStart()==CHASSIS_OK,473);
+        for(t=0;t<12000;t++) {
+            advance(1,0);
+            if(chassis_heading.cycles && chassis_path.remaining_mm<=deadline_distance) break;
+        }
+        CHECK(t<12000 && Chassis_IsBusy() && chassis_path.remaining_mm>3,474);
+        CHECK(chassis_path.node_index==0,475);
+
+        /* Place the normal timeout just before the controller reaches a node. */
+        chassis_motion.timeout_ms=chassis_motion.elapsed_ms+1;
+        if(test==49) stall_all_wheels=1U;
+        advance(1,0);
+        if(test==48 || test==50) {
+            CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==CHASSIS_MOVE_TIMEOUT,476);
+        } else {
+            CHECK(Chassis_IsBusy(),477);
+            if(test==47) {
+                finish(3000);
+                CHECK(chassis_motion.state==CHASSIS_DONE && chassis_motion.fault==0,478);
+                CHECK(chassis_heading.settled_ms>=250 && chassis_path.remaining_mm<=3,479);
+            } else {
+                advance(2999,0);
+                CHECK(Chassis_IsBusy(),480);
+                advance(1,0);
+                CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==CHASSIS_MOVE_TIMEOUT,481);
+            }
+        }
     } else return 999;
     result_distance=chassis_heading.traveled_mm;
     result_yaw=chassis_heading.yaw_error_deg;

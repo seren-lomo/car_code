@@ -17,14 +17,17 @@
 #define TYPE_UPLOAD_FOR_AREA 0x16U
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
-#define ROUTE_TRAVEL_MAX_RPM 250U
-#define SECOND_WORK_APPROACH_RPM 100U
+#define ROUTE_MOVE_RPM 140U
+#define ROUTE_TURN_RPM 40U
+#if ROUTE_MOVE_RPM == 0U || ROUTE_MOVE_RPM > CHASSIS_MAX_RPM || \
+    ROUTE_TURN_RPM == 0U || ROUTE_TURN_RPM > CHASSIS_MAX_RPM
+#error Route_RPM_outside_chassis_limits
+#endif
 #define ROUTE_STOP_COMPENSATION_THRESHOLD_MM 200.0f
 #define ROUTE_STOP_COMPENSATION_MM 0.0f
 #define FINE_TUNE_TRANSLATION_LIMIT_MM 150L
 #define FINE_TUNE_MIN_TRANSLATION_MM 3L
 #define FINE_TUNE_YAW_LIMIT_CDEG 1500
-#define FINE_TUNE_MOVE_RPM 20U
 #define FINE_TUNE_TURN_RPM 12U
 
 volatile RouteStatus_t route_status;
@@ -32,7 +35,7 @@ volatile RouteConfig_t route_config = {6.0f, 1.5f, 0U};
 volatile RouteVision_t route_vision;
 volatile uint8_t route_continuous_enabled = 1U;
 static uint8_t active_continuous;
-volatile RouteWorkHeadingConfig_t route_work_heading_config = {1U, 40U, 90.0f, -90.0f, 90.0f, 0.0f, 0.0f};
+volatile RouteWorkHeadingConfig_t route_work_heading_config = {1U, ROUTE_TURN_RPM, 90.0f, -90.0f, 90.0f, 0.0f, 0.0f};
 volatile uint8_t route_work_heading_active;
 static RouteWorkHeadingConfig_t work_heading;
 static float travel_yaw, work_target_yaw;
@@ -229,12 +232,9 @@ static void point_at(uint16_t index, RoutePoint_t *point)
 {
     const uint8_t *p=saved_route+20U+index*ROUTE_POINT_BYTES;
     point->x_mm=(int32_t)u32(p); point->y_mm=(int32_t)u32(p+4); point->yaw_cdeg=(int32_t)u32(p+8);
-    point->move_rpm=u16(p+12); point->turn_rpm=u16(p+14);
+    /* Offsets 12 and 14 are retained in the wire format for older hosts. */
+    point->move_rpm=ROUTE_MOVE_RPM; point->turn_rpm=ROUTE_TURN_RPM;
     point->work_id=u16(p+16); point->flags=u16(p+18);
-    if(point->move_rpm>ROUTE_TRAVEL_MAX_RPM) point->move_rpm=ROUTE_TRAVEL_MAX_RPM;
-    if((point->work_id==ROUTE_WORK_PROCESSING_2 || point->work_id==ROUTE_WORK_STORAGE_2) &&
-       point->move_rpm>SECOND_WORK_APPROACH_RPM)
-        point->move_rpm=SECOND_WORK_APPROACH_RPM;
 }
 static uint8_t known_work(uint16_t id)
 { return id>=ROUTE_WORK_QR && id<=ROUTE_WORK_HOME; }
@@ -275,7 +275,6 @@ static RouteResult_t load_route(const uint8_t *p, uint16_t length)
         const uint8_t *q=p+20U+i*ROUTE_POINT_BYTES;
         uint16_t flags=u16(q+18), work=u16(q+16);
         if(!xy_ok((int32_t)u32(q)) || !xy_ok((int32_t)u32(q+4)) || !angle_ok((int32_t)u32(q+8)) ||
-           u16(q+12)==0U || u16(q+12)>CHASSIS_MAX_RPM || u16(q+14)==0U || u16(q+14)>CHASSIS_MAX_RPM ||
            (flags&~ROUTE_POINT_WORK)!=0U || ((flags&ROUTE_POINT_WORK)!=0U ? work==0U : work!=0U))
             return ROUTE_BAD_VALUE;
     }
@@ -607,26 +606,25 @@ static void execute_fine_tune(void)
         fine_tune.moving=0U;
     }
 
-    while(fine_tune.step<3U) {
-        ChassisFineAxis_t axis;
-        float amount;
-        uint16_t rpm=FINE_TUNE_MOVE_RPM;
-        switch(fine_tune.step++) {
-        case 0U:
-            if(route_vision.dyaw_cdeg>=-30 && route_vision.dyaw_cdeg<=30) continue;
-            axis=CHASSIS_FINE_YAW; amount=route_vision.dyaw_cdeg*0.01f; rpm=FINE_TUNE_TURN_RPM;
-            break;
-        case 1U:
-            axis=CHASSIS_FINE_FORWARD; amount=(float)route_vision.dx_mm;
-            if(absf(amount)<FINE_TUNE_MIN_TRANSLATION_MM) continue;
-            break;
-        default:
-            axis=CHASSIS_FINE_LEFT; amount=(float)route_vision.dy_mm;
-            if(absf(amount)<FINE_TUNE_MIN_TRANSLATION_MM) continue;
-            break;
-        }
+    while(fine_tune.step<2U) {
+        ChassisResult_t result;
         leg_yaw=route_status.map_yaw_deg;
-        if(Chassis_FineTune(axis,amount,rpm)!=CHASSIS_OK) {
+        if(fine_tune.step++==0U) {
+            if(route_vision.dyaw_cdeg>=-30 && route_vision.dyaw_cdeg<=30) continue;
+            result=Chassis_FineTune(CHASSIS_FINE_YAW,route_vision.dyaw_cdeg*0.01f,FINE_TUNE_TURN_RPM);
+        } else {
+            float forward=(float)route_vision.dx_mm, left=(float)route_vision.dy_mm;
+            if(absf(forward)<FINE_TUNE_MIN_TRANSLATION_MM) forward=0.0f;
+            if(absf(left)<FINE_TUNE_MIN_TRANSLATION_MM) left=0.0f;
+            if(forward!=0.0f && left!=0.0f)
+                result=Chassis_FineTuneXY(forward,left,CHASSIS_FINE_MOVE_RPM);
+            else if(forward!=0.0f)
+                result=Chassis_FineTune(CHASSIS_FINE_FORWARD,forward,CHASSIS_FINE_MOVE_RPM);
+            else if(left!=0.0f)
+                result=Chassis_FineTune(CHASSIS_FINE_LEFT,left,CHASSIS_FINE_MOVE_RPM);
+            else continue;
+        }
+        if(result!=CHASSIS_OK) {
             route_fail(chassis_motion.state==CHASSIS_FAULT ? ROUTE_CHASSIS_FAULT : ROUTE_START_FAILED);
             return;
         }

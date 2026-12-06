@@ -33,7 +33,7 @@ typedef struct {
 typedef struct {
     uint32_t state, fault;
     uint8_t fault_address;
-    uint8_t axis;                    /* 0 forward/back, 1 left/right, 2 turn, 3 continuous path. */
+    uint8_t axis;                    /* 0 forward/back, 1 left/right, 2 turn, 3 path, 4 fine XY. */
     uint8_t reached_mask;            /* bit0 FL, bit1 FR, bit2 RL, bit3 RR. */
     uint32_t completed_count;
     float requested_forward_mm, requested_left_mm;

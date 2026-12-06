@@ -9,7 +9,11 @@
 #define RESPONSE_MS 60U
 #define PREPARE_MS 2000U
 #define SETTLE_MS 250U
+#define PATH_FINISH_GRACE_MM 20.0f
+#define PATH_FINISH_GRACE_MS 3000U
 #define STALL_MS 1000U
+#define FINE_MOVE_DISTANCE_KP 0.40f
+#define FINE_XY_AXIS 4U
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
     0.20f, 1.5f, 0.05f, 12.0f, 60.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
@@ -28,6 +32,7 @@ static int16_t measured_speed[4], next_rpm[4];
 static uint32_t stalled_ms[4];
 static float mm_per_count, correction_factor;
 static float translation, rotation, previous_yaw, yaw_rate, yaw_rpm_remainder;
+static float fine_forward_rpm, fine_left_rpm;
 static uint32_t previous_angle_tick, previous_angle_count;
 static IMU_Data_t sample;
 static float turn_previous_yaw;
@@ -88,6 +93,7 @@ static void stop_wheels(void)//底层急停函数
      * Do not send a sync trigger after aborting a partially queued batch. */
     for (i = 0U; i < 4U; i++) Emm_V5_Stop_Now(wheels.address[i], false);
     translation = rotation = yaw_rpm_remainder = 0.0f;
+    fine_forward_rpm = fine_left_rpm = 0.0f;
     Chassis_PathCancel();
     chassis_heading.translation_rpm = chassis_heading.correction_rpm = 0.0f;
     for (i = 0U; i < 4U; i++) chassis_heading.wheel_rpm[i] = 0;
@@ -169,6 +175,7 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t 
     if (fine_move) {
         tuning.distance_tolerance_mm = 1.0f;
         if (axis == 2U) tuning.yaw_tolerance_deg = 0.2f;
+        else tuning.distance_kp = FINE_MOVE_DISTANCE_KP;
     }
     have_config = 1U;
     chassis_motion.control_mode = 1U;
@@ -188,6 +195,8 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t 
     chassis_heading.remaining_turn_deg = chassis_heading.target_turn_deg;
     rpm_limit = rpm;
     correction_factor = axis == 0U ? wheels.forward_correction : wheels.left_correction;
+    if (axis == FINE_XY_AXIS && wheels.forward_correction > correction_factor)
+        correction_factor = wheels.forward_correction;
     mm_per_count = PI_F * wheels.wheel_diameter_mm /
         (65536.0f * wheels.motor_turns_per_wheel_turn);
     nominal_ms = absf(mm) * correction_factor /
@@ -213,6 +222,7 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t 
     previous_angle_tick = sample.angle_tick;
     previous_angle_count = sample.angle_count;
     yaw_rate = translation = rotation = yaw_rpm_remainder = 0.0f;
+    fine_forward_rpm = fine_left_rpm = 0.0f;
     settling = 0U;
     step = waiting = 0U;
     preparing = 1U;
@@ -228,6 +238,17 @@ ChassisResult_t Chassis_FineTune(ChassisFineAxis_t axis, float amount, uint16_t 
     if (axis!=CHASSIS_FINE_FORWARD && axis!=CHASSIS_FINE_LEFT && axis!=CHASSIS_FINE_YAW)
         return CHASSIS_INVALID;
     return start_move(amount, max_rpm, (uint8_t)axis, 1U);
+}
+ChassisResult_t Chassis_FineTuneXY(float forward_mm, float left_mm, uint16_t max_rpm)
+{
+    /* The sum bounds the wheel travel and is used for the motion timeout. */
+    ChassisResult_t result = start_move(absf(forward_mm) + absf(left_mm), max_rpm, FINE_XY_AXIS, 1U);
+    if (result == CHASSIS_OK) {
+        chassis_motion.requested_forward_mm = forward_mm;
+        chassis_motion.requested_left_mm = left_mm;
+        chassis_heading.target_mm = 0.0f;
+    }
+    return result;
 }
 ChassisResult_t Chassis_TrimTranslate(ChassisFineAxis_t axis, float mm, uint16_t rpm, float raw_yaw)
 {
@@ -303,13 +324,40 @@ static void issue(uint8_t i, uint8_t function)//CAN 指令并开始计时
     if (can_last_tx_status != HAL_OK) fail(CHASSIS_TX_ERROR, addr);
 }
 
+static float fine_axis_rpm(float error, float scale)
+{
+    float rpm;
+    if (absf(error) <= tuning.distance_tolerance_mm) return 0.0f;
+    /* The motors accept integer RPM, so an axis still outside tolerance
+     * needs enough command to take the final step. */
+    rpm = tuning.distance_kp * error * scale;
+    return error > 0.0f ? clamp(rpm, 1.0f, (float)rpm_limit) :
+        clamp(rpm, -(float)rpm_limit, -1.0f);
+}
+
+static void fine_xy_velocity(float forward_error, float left_error, float max_change)
+{
+    float f = fine_axis_rpm(forward_error, wheels.forward_correction);
+    float l = fine_axis_rpm(left_error, wheels.left_correction);
+    float total = absf(f) + absf(l);
+    if (total > rpm_limit) { f *= rpm_limit / total; l *= rpm_limit / total; }
+    f -= fine_forward_rpm;
+    l -= fine_left_rpm;
+    total = absf(f) + absf(l);
+    if (total > max_change) { f *= max_change / total; l *= max_change / total; }
+    fine_forward_rpm += f;
+    fine_left_rpm += l;
+}
+
 static uint8_t compute(uint32_t now)
 {
     float q[4], forward, left, error, desired, rotate, max_change;
     float f, l, r, wheel[4], largest = 0.0f;
     uint8_t i, stopped = 1U, path_done = 0U;
     float path_f = 0.0f, path_l = 0.0f;
+    float forward_error = 0.0f, left_error = 0.0f;
     uint16_t wheel_limit;
+    uint8_t fine_xy = (uint8_t)(chassis_motion.axis == FINE_XY_AXIS);
     uint8_t turning = (uint8_t)(chassis_heading.action == 1U);
     float yaw_tolerance = turning ? tuning.yaw_tolerance_deg : tuning.hold_yaw_tolerance_deg;
     float yaw_limit = turning ? (float)rpm_limit : tuning.max_correction_rpm;
@@ -344,6 +392,11 @@ static uint8_t compute(uint32_t now)
     chassis_heading.traveled_mm = chassis_motion.axis == 0U ? forward :
         (chassis_motion.axis == 1U ? left : 0.0f);
     error = chassis_heading.target_mm - chassis_heading.traveled_mm;
+    if (fine_xy) {
+        forward_error = chassis_motion.requested_forward_mm - forward;
+        left_error = chassis_motion.requested_left_mm - left;
+        error = absf(forward_error) > absf(left_error) ? absf(forward_error) : absf(left_error);
+    }
     chassis_heading.remaining_mm = error;
 
     /* Use angle-derived rate only on a fresh IMU sample; HWT101 need not send
@@ -359,26 +412,32 @@ static uint8_t compute(uint32_t now)
         previous_angle_tick = sample.angle_tick;
         previous_angle_count = sample.angle_count;
     }
-    desired = absf(error) <= tuning.distance_tolerance_mm ? 0.0f ://目标平移速度
+    if (turning || fine_xy) desired = 0.0f;
+    else if (fine_move) desired = fine_axis_rpm(error, correction_factor);
+    else desired = absf(error) <= tuning.distance_tolerance_mm ? 0.0f ://目标平移速度
         clamp(tuning.distance_kp * error * correction_factor, -(float)rpm_limit, (float)rpm_limit);
-    if (turning) desired = 0.0f;
     rotate = absf(yaw_error) <= yaw_tolerance ? 0.0f :
         clamp(tuning.yaw_kp * yaw_error - tuning.yaw_kd * yaw_rate, -yaw_limit, yaw_limit);
-    if (fine_move) {
-        /* F6 has integer RPM. Small fine moves still need a command. */
-        if (chassis_heading.action == 0U && absf(error) > tuning.distance_tolerance_mm &&
-            absf(desired) < 1.0f) desired = error < 0.0f ? -1.0f : 1.0f;
-        if (turning && absf(yaw_error) > yaw_tolerance && absf(rotate) < 1.0f)
-            rotate = yaw_error < 0.0f ? -1.0f : 1.0f;
-    }
+    if (fine_move && turning && absf(yaw_error) > yaw_tolerance && absf(rotate) < 1.0f)
+        rotate = yaw_error < 0.0f ? -1.0f : 1.0f;
     if (chassis_heading.action == 2U) {
         path_done = Chassis_PathCompute(forward, left, dt, &path_f, &path_l);
         error = path_done ? 0.0f : tuning.distance_tolerance_mm + 1.0f;
     }
     /* Limit catch-up after scheduler delays; never create a large velocity jump. */
     max_change = tuning.ramp_rpm_per_s * (dt > 50U ? 50U : dt) * 0.001f;
-    translation = chassis_heading.action == 2U ? absf(path_f) + absf(path_l) :
-        approach(translation, desired, max_change);
+    if (fine_xy) {
+        fine_xy_velocity(forward_error, left_error, max_change);
+        f = fine_forward_rpm; l = fine_left_rpm;
+        translation = absf(f) + absf(l);
+    } else if (chassis_heading.action == 2U) {
+        f = path_f; l = path_l;
+        translation = absf(f) + absf(l);
+    } else {
+        translation = approach(translation, desired, max_change);
+        f = chassis_motion.axis == 0U ? translation : 0.0f;
+        l = chassis_motion.axis == 1U ? translation : 0.0f;
+    }
     rotation = approach(rotation, rotate, max_change);
 
     if (absf(error) <= tuning.distance_tolerance_mm &&
@@ -399,9 +458,6 @@ static uint8_t compute(uint32_t now)
         chassis_heading.settled_ms = 0U;
     }
 
-    f = chassis_motion.axis == 0U ? translation : 0.0f;
-    l = chassis_motion.axis == 1U ? translation : 0.0f;
-    if (chassis_heading.action == 2U) { f = path_f; l = path_l; }
     r = rotation;
     /* Preserve sub-RPM heading corrections across F6 updates. Yielding
      * one RPM occasionally avoids forcing a full RPM for every small error. */
@@ -428,6 +484,17 @@ static uint8_t compute(uint32_t now)
     chassis_heading.correction_rpm = rotation;
     chassis_heading.cycles++;
     return 1U;
+}
+
+/* Called after the normal motion deadline. The final waypoint still has
+ * to pass the same position, heading and settle checks. */
+static uint8_t path_finish_grace(void)
+{
+    return !preparing && chassis_heading.action == 2U && chassis_path.active &&
+        chassis_heading.cycles != 0U && chassis_path.node_index + 1U == chassis_path.node_count &&
+        chassis_path.remaining_mm <= PATH_FINISH_GRACE_MM &&
+        chassis_motion.elapsed_ms < CHASSIS_MAX_TIMEOUT_MS &&
+        chassis_motion.elapsed_ms - chassis_motion.timeout_ms < PATH_FINISH_GRACE_MS;
 }
 
 void Chassis_HeadingTask(void)
@@ -463,8 +530,8 @@ void Chassis_HeadingTask(void)
             fail(CHASSIS_HEADING_ERROR, 0U); return;
         }
     }
-    if (chassis_motion.elapsed_ms >= chassis_motion.timeout_ms ||
-        (preparing && chassis_motion.elapsed_ms >= PREPARE_MS)) {
+    if ((preparing && chassis_motion.elapsed_ms >= PREPARE_MS) ||
+        (chassis_motion.elapsed_ms >= chassis_motion.timeout_ms && !path_finish_grace())) {
         fail(CHASSIS_MOVE_TIMEOUT, 0U); return;
     }
     if (waiting) {
