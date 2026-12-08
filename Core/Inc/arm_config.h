@@ -14,7 +14,7 @@
 #define CHASSIS_1M_TEST_MODE     0
 #endif
 #ifndef CHASSIS_ARM_COMBINED_TEST_MODE
-#define CHASSIS_ARM_COMBINED_TEST_MODE 1
+#define CHASSIS_ARM_COMBINED_TEST_MODE 0
 #endif
 #ifndef CHASSIS_ROUTE_MODE
 #define CHASSIS_ROUTE_MODE       (!ARM_VISION_TEST_MODE && !CHASSIS_VISUAL_TRIM_TEST_MODE && !CHASSIS_1M_TEST_MODE && !CHASSIS_ARM_COMBINED_TEST_MODE)
@@ -47,7 +47,7 @@
 #define ARM_REACH_RPM            85U
 #define ARM_ACCELERATION         200U
 #define ARM_TOLERANCE_CDEG       50U
-#define ARM_Z_MIN_CDEG          (-130500L) /* 145 mm * 900 cdeg/mm */
+#define ARM_Z_MIN_CDEG          (-135000L) /* 145 mm * 900 cdeg/mm---150限位 */
 #define ARM_Z_MAX_CDEG           0L /* normal command limit at the recorded origin */
 #define ARM_YAW_MIN_CDEG        (-27000L)//30度行程，90度为27000
 #define ARM_YAW_MAX_CDEG         27000L /* normal work yaw: +90 degrees at 3:1 */
@@ -104,19 +104,23 @@
 #define ARM_TRAY_SECOND_COMPARE  150U
 #define ARM_TRAY_THIRD_COMPARE   226U
 #define ARM_TRAY_PICK_COMPARE_OFFSET 24U /* about 20 degrees counterclockwise 舵盘多转*/
-#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (-2L)//第一盘少转10度 绝对值越小逆时针转得越多
-#define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-16L) /* 第二盘补偿signed adjustment to the second pickup only */
+#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (5L)//第一盘少转10度 绝对值越小逆时针转得越多
+#define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-14L) /* 第二盘补偿signed adjustment to the second pickup only */
+#define ARM_TRAY_TRANSFER_MIN_Z_CDEG (-9000L) /* carrying sweep starts within 10 mm of the upper origin */
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
 #define ARM_CLAW_RELEASE_MS      200U
 #define ARM_TRAY_UNLOAD_RELEASE_MS 500U
-#define ARM_TRAY_REACH_CDEG      (-33421L) /* 110 mm back at 113.1 mm per turn *///转yaw后退的距离
-#define ARM_MATERIAL_TRAY_LOAD_REACH_CDEG (-27055L) /* 20 mm less retraction than -33421 cdeg */
+#define ARM_TRAY_REACH_CDEG      (-36604L) /* 110 mm back at 113.1 mm per turn *///粗加工暂存抓取 转yaw后退的距离
+#define ARM_MATERIAL_TRAY_LOAD_REACH_CDEG (-27055L) /* 20 mm less retraction than -33421 cdeg 原料区机械臂后退*/
 #define ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG 90U
-#define ARM_TRAY_YAW_CDEG        43500L /* material and storage, motor cdeg 原料去yaw*/
+#define ARM_TRAY_YAW_CDEG        43800L /* material and storage, motor cdeg 原料去yaw*/
 #ifndef ARM_PROCESSING_TRAY_YAW_CDEG
-#define ARM_PROCESSING_TRAY_YAW_CDEG 42000L /* processing, motor cdeg 粗加工区yaw 实际角度*300*/
+#define ARM_PROCESSING_TRAY_YAW_CDEG 42600L /* processing, motor cdeg 粗加工区yaw抓取 实际角度*300*/
 #endif
-#define ARM_TRAY_PLACE_Z_CDEG    (-5400L)  /* release 6 mm below the upper origin */
+#ifndef ARM_PROCESSING_TRAY_LOAD_YAW_CDEG
+#define ARM_PROCESSING_TRAY_LOAD_YAW_CDEG 43800L /* work area to tray: +146 degrees at 3:1  146粗加工yaw放置 */
+#endif
+#define ARM_TRAY_PLACE_Z_CDEG    (-8100L)  /*900-1mm粗加工松夹爪放置 release 6 mm below the upper origin */
 #define ARM_TRAY_PICK_Z_CDEG     (-20700L) /* pickup height from the upper origin *///舵盘抓下降距离900-1mm
 #define ARM_PROCESSING_PLACE_REACH_CLAMP_CDEG 800L /* clamp up to about 2.5 mm beyond the forward limit */
 #if ARM_TRAY_ENABLED
@@ -124,6 +128,7 @@
 #define ARM_YAW_TRAVEL_MAX_CDEG  49000L
 #if ARM_TRAY_YAW_CDEG <= 0 || ARM_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_PROCESSING_TRAY_YAW_CDEG <= 0 || ARM_PROCESSING_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
+    ARM_PROCESSING_TRAY_LOAD_YAW_CDEG <= 0 || ARM_PROCESSING_TRAY_LOAD_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_TRAY_REACH_CDEG < ARM_REACH_MIN_CDEG || ARM_TRAY_REACH_CDEG > ARM_REACH_MAX_CDEG || \
     ARM_MATERIAL_TRAY_LOAD_REACH_CDEG < ARM_REACH_MIN_CDEG || \
     ARM_MATERIAL_TRAY_LOAD_REACH_CDEG > ARM_REACH_MAX_CDEG || \
