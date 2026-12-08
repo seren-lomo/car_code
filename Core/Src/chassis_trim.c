@@ -4,7 +4,7 @@
 #include "imu.h"
 #include "route_uart.h"
 
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
 #define TRIM_QUERY 0U
 #define TRIM_MOVE 1U
 #define TRIM_COMPLETE 2U
@@ -25,6 +25,9 @@ typedef struct {
 /* Retain every accepted command in this session, plus one COMPLETE. */
 static TrimCommand_t history[TRIM_MAX_MOVES+1U];
 static uint8_t used_commands, active_axis, axis_running, heading_valid, preparing_pose;
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+static uint8_t arm_claimed;
+#endif
 static uint16_t event_sequence;
 static uint32_t last_contact;
 static float raw_heading;
@@ -57,6 +60,9 @@ void ChassisTrim_Init(void)
     chassis_trim_status=empty;
     used_commands=axis_running=heading_valid=0U;
     event_sequence=0U;
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+    arm_claimed=0U;
+#endif
 }
 uint8_t ChassisTrim_IsActive(void)
 {
@@ -64,10 +70,23 @@ uint8_t ChassisTrim_IsActive(void)
         chassis_trim_status.state==TRIM_MOVING || chassis_trim_status.state==TRIM_SETTLED;
 }
 
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+uint8_t ChassisTrim_ClaimArm(void)
+{
+    if(arm_claimed || chassis_trim_status.state!=TRIM_DONE || Chassis_IsBusy() ||
+       chassis_motion.state==CHASSIS_FAULT) return 0U;
+    arm_claimed=1U;
+    return 1U;
+}
+#endif
+
 RouteResult_t ChassisTrim_Begin(void)
 {
     RouteResult_t result;
     if(ChassisTrim_IsActive() || Chassis_IsBusy()) return ROUTE_BUSY;
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+    arm_claimed=0U;
+#endif
     if(++chassis_trim_status.session_id==0U) chassis_trim_status.session_id=1U;
     chassis_trim_status.command_id=0U;
     chassis_trim_status.forward_mm=0.0f; chassis_trim_status.left_mm=0.0f;
@@ -102,7 +121,11 @@ static void abort_trim(ChassisTrimReason_t reason)
 }
 void ChassisTrim_Stop(void)
 {
-    if(ChassisTrim_IsActive()) abort_trim(TRIM_REASON_STOP);
+    if(ChassisTrim_IsActive()
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+       || (chassis_trim_status.state==TRIM_DONE && !arm_claimed)
+#endif
+       ) abort_trim(TRIM_REASON_STOP);
     else if(Chassis_IsBusy()) Chassis_Stop();
 }
 

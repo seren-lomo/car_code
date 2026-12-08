@@ -29,6 +29,7 @@ extern volatile ChassisTrimStatus_t chassis_trim_status;
 void ChassisTrim_Init(void);
 RouteResult_t ChassisTrim_Begin(void);
 uint8_t ChassisTrim_IsActive(void);
+uint8_t ChassisTrim_ClaimArm(void);
 void ChassisTrim_Task(void);
 void ChassisTrim_Stop(void);
 RouteResult_t ChassisTrim_Command(const uint8_t *p, uint16_t length, uint16_t sequence);

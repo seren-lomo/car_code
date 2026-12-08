@@ -8,7 +8,7 @@
 
 #define FRAME_BYTES (ROUTE_MAX_PAYLOAD + 10U)
 #define PARTIAL_TIMEOUT_MS 500U
-#define TYPE_UPLOAD 0x10U//接收上位机下发的新路线。
+#define TYPE_UPLOAD 0x10U//接收上位机下发的需牛纽约比新路线。
 #define TYPE_START 0x11U//上位机远程遥控发车/停车
 #define TYPE_STOP 0x12U
 #define TYPE_WORK_DONE 0x13U
@@ -150,7 +150,7 @@ void Route_Init(void)
     rx_broken=have_last_work=motion_inhibit=0U; highest_id=0U;
     fine_tune.accepted=0U;
     stop_goal.valid=0U;
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
     ChassisTrim_Init();
 #endif
 }
@@ -185,7 +185,7 @@ static void route_fail(uint32_t fault)
 }
 void Route_Stop(void)
 {
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
     ChassisTrim_Stop();
     Route_OnStop();
 #else
@@ -447,7 +447,7 @@ static void dispatch(void)
     }
     switch(type) {
     case TYPE_TRIM_COMMAND:
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
         if(motion_inhibit && ChassisTrim_IsActive()) Route_Stop();
         code=ChassisTrim_Command(p,length,sequence);
 #else
@@ -762,7 +762,7 @@ void Route_Task(void)//从 rx_queue 中把新字节读出，送入 parse_byte 函数
     }
     if(route_start_area.pending && !route_start_area.acknowledged &&
        (uint32_t)(HAL_GetTick()-route_start_area.last_tx_tick)>=AREA_RETRY_MS) send_start_area();
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
     if(motion_inhibit && ChassisTrim_IsActive()) Route_Stop();
     else ChassisTrim_Task();
 #endif

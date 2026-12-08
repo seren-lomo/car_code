@@ -56,7 +56,7 @@ typedef struct {
 static uint8_t managed, plan_count, plan_index, moving, origin_index;
 static uint8_t saved[ARM_COMMAND_BYTES], have_saved;
 static uint32_t highest_command, debug_trigger;
-#if ARM_VISION_TEST_MODE
+#if ARM_STANDALONE_ENABLED
 static uint32_t last_test_session;
 #endif
 static ArmPlanStep_t plan_steps[5];
@@ -162,7 +162,7 @@ static void report(void)
     if(arm_work_status.state==ARM_WORK_READY_LEAVE || arm_work_status.state==ARM_WORK_READY) flags|=2U;
     /* Bit 2 marks the external GRIP_DONE handshake, including at material stations. */
     flags|=4U;
-    if(ARM_VISION_TEST_MODE) flags|=8U;
+    if(ARM_STANDALONE_ENABLED) flags|=8U;
 #if ARM_TRAY_ENABLED
     flags|=16U;
     if(tray_uncertain) flags|=32U;
@@ -203,7 +203,7 @@ static void fail(uint32_t fault,uint8_t axis)
     ArmCAN_StopAll();
     cancel_claw();
     state(ARM_WORK_FAULT);
-    if(!ARM_VISION_TEST_MODE && was_managed && route_status.state==ROUTE_WAIT_WORK)
+    if(!ARM_STANDALONE_ENABLED && was_managed && route_status.state==ROUTE_WAIT_WORK)
         Route_CompleteWork(id,index,0U);
 }
 HAL_StatusTypeDef ArmWork_Init(void)
@@ -220,7 +220,7 @@ HAL_StatusTypeDef ArmWork_Init(void)
     managed=plan_count=plan_index=moving=origin_index=have_saved=0U;
     grip_abort_pending=0U;
     highest_command=debug_trigger=event_sequence=0U;
-#if ARM_VISION_TEST_MODE
+#if ARM_STANDALONE_ENABLED
     last_test_session=0U;
 #endif
     arm_work_status.active_axis=255U;
@@ -414,7 +414,8 @@ static uint8_t finish_station_plan(void)
     uint8_t yaw_mode=ALIGN_YAW_CLEARANCE;
     const uint8_t turn=(uint8_t)!ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
     if(!pose_ok(ARM_Z,ARM_CLEAR_Z_CDEG) || ARM_CLEAR_Z_CDEG<ARM_YAW_MIN_Z_CDEG ||
-       !pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG)) return 0U;
+       !pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) ||
+       (ARM_RETURN_TO_PHOTO_ORIGIN && !pose_ok(ARM_REACH,0L))) return 0U;
     if(turn && (!clearance_ok() || !ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_CLEAR_REACH_CDEG))) {
         yaw_mode=material_work() ? ALIGN_YAW_MATERIAL : ALIGN_YAW_MICRO;
         if(!direct_align_yaw_ok(ARM_TRANSPORT_YAW_CDEG,yaw_mode,1U)) return 0U;
@@ -424,9 +425,10 @@ static uint8_t finish_station_plan(void)
     plan_align_yaw=yaw_mode;
     plan_axis(ARM_Z,ARM_CLEAR_Z_CDEG);
     if(turn) plan_axis(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
+    if(ARM_RETURN_TO_PHOTO_ORIGIN && !ArmCAN_PositionWithinTolerance(ARM_REACH,0L)) plan_axis(ARM_REACH,0L);
     arm_work_status.target_cdeg[ARM_Z]=ARM_CLEAR_Z_CDEG;
     arm_work_status.target_cdeg[ARM_YAW]=ARM_TRANSPORT_YAW_CDEG;
-    arm_work_status.target_cdeg[ARM_REACH]=arm_motor_status[ARM_REACH].position_cdeg;
+    arm_work_status.target_cdeg[ARM_REACH]=ARM_RETURN_TO_PHOTO_ORIGIN ? 0L : arm_motor_status[ARM_REACH].position_cdeg;
     return 1U;
 }
 
@@ -440,10 +442,21 @@ static uint8_t tray_slot_at_tail(void)
 {
     return (uint8_t)((tray_head+tray_count)%TRAY_CAPACITY);
 }
-static uint8_t tray_pose_ok(int32_t z)
+static int32_t tray_load_reach_target(void)
+{
+    return material_work() ? ARM_MATERIAL_TRAY_LOAD_REACH_CDEG : ARM_TRAY_REACH_CDEG;
+}
+static uint8_t tray_load_reach_ok(void)
+{
+    const int32_t target=tray_load_reach_target();
+    return material_work() ?
+        ArmCAN_PositionWithinCustomTolerance(ARM_REACH,target,ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG) :
+        ArmCAN_PositionWithinTolerance(ARM_REACH,target);
+}
+static uint8_t tray_pose_ok(int32_t z,int32_t reach)
 {
     return clearance_ok() && pose_ok(ARM_Z,z) && axis_target_ok(ARM_YAW,tray_yaw_target()) &&
-        pose_ok(ARM_REACH,ARM_TRAY_REACH_CDEG) && pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
+        pose_ok(ARM_REACH,reach) && pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG);
 }
 static void tray_begin(const TrayAction_t *actions, ArmWorkState_t next_state)
 {
@@ -566,8 +579,7 @@ static uint8_t tray_return_yaw_ok(void)
     return arm_work_status.state==ARM_WORK_TRAY_LOADING && clearance_ok() &&
         pose_ok(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) &&
         ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) &&
-        ArmCAN_PositionWithinTolerance(ARM_YAW,tray_yaw_target()) &&
-        ArmCAN_PositionWithinTolerance(ARM_REACH,ARM_TRAY_REACH_CDEG);
+        ArmCAN_PositionWithinTolerance(ARM_YAW,tray_yaw_target()) && tray_load_reach_ok();
 }
 static void tray_task(void)
 {
@@ -602,18 +614,25 @@ static void tray_task(void)
             fail(ARM_WORK_TRAY_PWM,255U);return;
         }
         if((uint32_t)(HAL_GetTick()-tray_index_at)<ARM_TRAY_SETTLE_MS) return;
-        tray_move_axis(ARM_REACH,ARM_TRAY_REACH_CDEG);
+        tray_move_axis(ARM_REACH,tray_load_reach_target());
         break;
     case TRAY_LOAD_LOWER:
+        if(material_work() && !tray_load_reach_ok()) {fail(ARM_WORK_POSE,ARM_REACH);return;}
         tray_move_axis(ARM_Z,ARM_TRAY_PLACE_Z_CDEG);
         break;
     case TRAY_LOAD_LIFT:
         tray_move_axis(ARM_Z,ARM_CLEAR_Z_CDEG);
         break;
     case TRAY_LOAD_RETURN: {
-        const int32_t pose[ARM_AXIS_COUNT]={ARM_CLEAR_Z_CDEG,ARM_TRANSPORT_YAW_CDEG,ARM_CLEAR_REACH_CDEG};
+        const uint8_t return_to_origin=ARM_RETURN_TO_PHOTO_ORIGIN && tray_count==TRAY_CAPACITY;
+        const int32_t pose[ARM_AXIS_COUNT]={ARM_CLEAR_Z_CDEG,ARM_TRANSPORT_YAW_CDEG,
+            return_to_origin ? 0L : ARM_CLEAR_REACH_CDEG};
         start_plan(ARM_WORK_TRAY_LOADING);
-        plan_pose_axes(AXIS_BIT(ARM_YAW)|AXIS_BIT(ARM_REACH),pose);
+        if(return_to_origin) {
+            /* Finish the tray sweep at the current retraction before extending to the origin. */
+            plan_axis(ARM_YAW,pose[ARM_YAW]);
+            plan_axis(ARM_REACH,pose[ARM_REACH]);
+        } else plan_pose_axes(AXIS_BIT(ARM_YAW)|AXIS_BIT(ARM_REACH),pose);
         plan_align_yaw=ALIGN_YAW_TRAY_RETURN;
         arm_work_status.target_cdeg[ARM_YAW]=pose[ARM_YAW];
         arm_work_status.target_cdeg[ARM_REACH]=pose[ARM_REACH];
@@ -740,11 +759,14 @@ RouteResult_t Route_CheckFineTune(void)
     return origins() && ArmCAN_PositionWithinTolerance(ARM_Z,ARM_CLEAR_Z_CDEG) ?
         ROUTE_OK : ROUTE_BAD_STATE;
 }
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
 RouteResult_t Route_CheckTrimPose(void)
 {
     RouteResult_t safe=Route_CheckFineTune();
     if(safe!=ROUTE_OK) return safe;
+#if CHASSIS_ARM_COMBINED_TEST_MODE && ARM_TRAY_ENABLED
+    if(tray_uncertain || tray_count) return ROUTE_BAD_STATE;
+#endif
     if(!ArmCAN_PositionWithinTolerance(ARM_YAW,ARM_TRANSPORT_YAW_CDEG) ||
        !ArmCAN_PositionWithinTolerance(ARM_REACH,0L)) return ROUTE_BAD_STATE;
     return ROUTE_OK;
@@ -753,7 +775,16 @@ RouteResult_t Route_PrepareTrimPose(void)
 {
     /* The first physical key confirms the manually positioned photo origin.
      * Later keys cannot redefine it if the arm has moved. */
-    if(arm_work_status.state==ARM_WORK_NEED_ORIGIN) return Route_PrepareStartPose();
+    if(arm_work_status.state==ARM_WORK_NEED_ORIGIN ||
+       (CHASSIS_ARM_COMBINED_TEST_MODE && arm_work_status.state==ARM_WORK_STOPPED))
+        return Route_PrepareStartPose();
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+    if(managed && arm_work_status.state!=ARM_WORK_READY_LEAVE) return ROUTE_BUSY;
+    if(arm_work_status.state==ARM_WORK_READY_LEAVE && Route_CheckTrimPose()==ROUTE_OK) {
+        managed=0U;
+        state(ARM_WORK_READY);
+    }
+#endif
     return Route_CheckTrimPose();
 }
 #endif
@@ -762,7 +793,10 @@ uint8_t Route_WorkMayComplete(uint32_t id,uint16_t index,uint8_t success)
 {
     if(!success || !work_known(route_status.work_id)) return 1U;
     return managed && id==arm_work_status.route_id && index==arm_work_status.point_index &&
-        arm_work_status.state==ARM_WORK_READY_LEAVE && !ArmCAN_Busy();
+        arm_work_status.state==ARM_WORK_READY_LEAVE && !ArmCAN_Busy() && origins() &&
+        ArmCAN_PositionWithinTolerance(ARM_Z,0L) &&
+        ArmCAN_PositionWithinTolerance(ARM_YAW,0L) &&
+        ArmCAN_PositionWithinTolerance(ARM_REACH,0L);
 }
 static void begin_work(uint32_t id,uint16_t index,uint16_t work)
 {
@@ -796,7 +830,7 @@ static uint8_t context_valid(uint32_t id,uint16_t index,uint16_t work)
 {
     if(!managed || id!=arm_work_status.route_id || index!=arm_work_status.point_index ||
        work!=arm_work_status.work_id) return 0U;
-#if ARM_VISION_TEST_MODE
+#if ARM_STANDALONE_ENABLED
     return !Route_IsActive() && !Chassis_IsBusy();
 #else
     return route_status.state==ROUTE_WAIT_WORK && id==route_status.route_id &&
@@ -856,7 +890,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
     if(type!=TYPE_ARM_COMMAND) return ROUTE_BAD_TYPE;
     if(length!=ARM_COMMAND_BYTES) return ROUTE_BAD_LENGTH;
     if(route_status.phase==ROUTE_PHASE_FINE_TUNE) return ROUTE_BUSY;
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
     if(ChassisTrim_IsActive()) return ROUTE_BUSY;
 #endif
     id=u32(p);index=u16(p+4);work=u16(p+6);command=u32(p+8);opcode=p[12];reference=u32(p+28);
@@ -874,7 +908,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
     if(opcode==CMD_TEST_BEGIN) {
         /* New opcode is deliberately unavailable in the complete-vehicle build.
          * route_id is a monotonic nonzero test session, index=0, command=1. */
-#if !ARM_VISION_TEST_MODE
+#if !ARM_STANDALONE_ENABLED
         return ROUTE_BAD_STATE;
 #else
         if(!id || index || command!=1U || !work_known(work)) return ROUTE_BAD_VALUE;
@@ -889,7 +923,13 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
 #endif
         if(!origins() || (arm_work_status.state!=ARM_WORK_READY &&
            arm_work_status.state!=ARM_WORK_READY_LEAVE)) return ROUTE_BAD_STATE;
+#if CHASSIS_ARM_COMBINED_TEST_MODE
+        if(work!=ROUTE_WORK_MATERIAL_1 && work!=ROUTE_WORK_MATERIAL_2) return ROUTE_BAD_VALUE;
 #if ARM_TRAY_ENABLED
+        if(tray_count) return ROUTE_BAD_STATE;
+#endif
+        if(Route_CheckTrimPose()!=ROUTE_OK || !ChassisTrim_ClaimArm()) return ROUTE_BAD_STATE;
+#elif ARM_TRAY_ENABLED
         /* Standalone ring tests start with three blocks manually loaded. */
         if(!tray_count && (work==ROUTE_WORK_PROCESSING_1 || work==ROUTE_WORK_STORAGE_1))
             tray_count=TRAY_CAPACITY;
@@ -929,7 +969,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
         if(material_work() || !tray_count || tray_uncertain ||
            (arm_work_status.state!=ARM_WORK_WAIT_VISION && arm_work_status.state!=ARM_WORK_PLACED)) return ROUTE_BAD_STATE;
         if(destination_mask & (1U<<(slot-1U))) return ROUTE_CONFLICT;
-        if(!tray_pose_ok(ARM_TRAY_PICK_Z_CDEG)) return ROUTE_BAD_VALUE;
+        if(!tray_pose_ok(ARM_TRAY_PICK_Z_CDEG,ARM_TRAY_REACH_CDEG)) return ROUTE_BAD_VALUE;
         if(processing_work() && pose[ARM_REACH]>reach_max &&
            (int64_t)pose[ARM_REACH]-reach_max<=ARM_PROCESSING_PLACE_REACH_CLAMP_CDEG)
             pose[ARM_REACH]=reach_max;
@@ -955,7 +995,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
             if(!material_work()) return ROUTE_BAD_STATE;
 #if ARM_TRAY_ENABLED
             if(tray_count>=TRAY_CAPACITY || tray_uncertain) return ROUTE_BAD_STATE;
-            if(!tray_pose_ok(ARM_TRAY_PLACE_Z_CDEG)) return ROUTE_BAD_VALUE;
+            if(!tray_pose_ok(ARM_TRAY_PLACE_Z_CDEG,tray_load_reach_target())) return ROUTE_BAD_VALUE;
 #else
             if(p[13]) return ROUTE_BAD_STATE;
             if(!pose_ok(ARM_Z,ARM_CLEAR_Z_CDEG)) return ROUTE_BAD_VALUE;
@@ -987,7 +1027,7 @@ RouteResult_t Route_OnAuxCommand(uint8_t type,const uint8_t *p,uint16_t length)
         if(tray_count>=TRAY_CAPACITY || tray_uncertain ||
            (opcode==CMD_TRAY_RELOAD_PICK)!=processing_work()) return ROUTE_BAD_STATE;
         if(opcode==CMD_TRAY_RELOAD_PICK && p[13]!=placed_slots[reloaded_count]) return ROUTE_CONFLICT;
-        if(!tray_pose_ok(ARM_TRAY_PLACE_Z_CDEG)) return ROUTE_BAD_VALUE;
+        if(!tray_pose_ok(ARM_TRAY_PLACE_Z_CDEG,tray_load_reach_target())) return ROUTE_BAD_VALUE;
 #endif
         /* Settled encoder feedback can lie just outside the legal target range. */
         lift_z = arm_motor_status[ARM_Z].position_cdeg;
@@ -1078,7 +1118,7 @@ void ArmWork_Task(void)
     if(arm_work_debug.trigger!=debug_trigger) {
         debug_trigger=arm_work_debug.trigger;
         if(arm_work_debug.command==0U) {Route_Stop();arm_work_debug.result=ROUTE_OK;}
-#if CHASSIS_VISUAL_TRIM_TEST_MODE
+#if CHASSIS_TRIM_ENABLED
         else if(ChassisTrim_IsActive()) arm_work_debug.result=ROUTE_BUSY;
 #endif
         else if(arm_work_debug.command==1U) {
@@ -1196,6 +1236,11 @@ void ArmWork_Task(void)
         }
         if(axis==ARM_REACH && arm_work_status.state==ARM_WORK_ALIGNING &&
            step->target[axis]!=ARM_CLEAR_REACH_CDEG) tolerance=ARM_ALIGN_REACH_TOLERANCE_CDEG;
+#if ARM_TRAY_ENABLED
+        if(axis==ARM_REACH && arm_work_status.state==ARM_WORK_TRAY_LOADING &&
+           material_work() && step->target[axis]==ARM_MATERIAL_TRAY_LOAD_REACH_CDEG)
+            tolerance=ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG;
+#endif
         if(!ArmCAN_MoveWithTolerance(axis,step->target[axis],tolerance)) {
             fail(ARM_WORK_POSE,axis);return;
         }
