@@ -387,7 +387,7 @@ class RouteTests(unittest.TestCase):
         self.assertEqual((reply['state'],reply['phase']),(3,7))
         sequence = self.seq
         self.assertEqual((dll.test_get(4),dll.test_float(0),dll.test_float(8)),(4,80,-20))
-        self.assertEqual(dll.test_get(31),30)
+        self.assertEqual(dll.test_get(31),40)
         self.finetune(80,-20,0,confidence=1000,code=5)
         self.request(P.WORK_DONE,struct.pack('<IHBB',1,0,1,0),5)
         dll.test_finish(80,-20,0); self.step()
@@ -426,7 +426,7 @@ class RouteTests(unittest.TestCase):
             with self.subTest(dx=dx):
                 self.finetune(dx,0,0)
                 self.assertEqual((dll.test_get(4),dll.test_float(0)),(2,dx))
-                self.assertEqual(dll.test_get(31),30)
+                self.assertEqual(dll.test_get(31),40)
                 dll.test_finish(dx,0,0); self.step()
                 self.assertEqual(dll.test_get(27),4)
 

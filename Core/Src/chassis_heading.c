@@ -12,7 +12,10 @@
 #define PATH_FINISH_GRACE_MM 20.0f
 #define PATH_FINISH_GRACE_MS 3000U
 #define STALL_MS 1000U
-#define FINE_MOVE_DISTANCE_KP 0.40f
+#define FINE_MOVE_DISTANCE_KP 1.0f
+#define FINE_MOVE_MIN_RPM 4.0f
+#define FINE_MOVE_RAMP_RPM_PER_S 120.0f
+#define FINE_MOVE_SETTLE_MS 100U
 #define FINE_XY_AXIS 4U
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
@@ -173,6 +176,7 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t 
     }
     fine_move = fine;
     if (fine_move) {
+        tuning.ramp_rpm_per_s = FINE_MOVE_RAMP_RPM_PER_S;
         tuning.distance_tolerance_mm = 1.0f;
         if (axis == 2U) tuning.yaw_tolerance_deg = 0.2f;
         else tuning.distance_kp = FINE_MOVE_DISTANCE_KP;
@@ -326,13 +330,14 @@ static void issue(uint8_t i, uint8_t function)//CAN 指令并开始计时
 
 static float fine_axis_rpm(float error, float scale)
 {
-    float rpm;
+    float rpm, min_rpm;
     if (absf(error) <= tuning.distance_tolerance_mm) return 0.0f;
     /* The motors accept integer RPM, so an axis still outside tolerance
      * needs enough command to take the final step. */
     rpm = tuning.distance_kp * error * scale;
-    return error > 0.0f ? clamp(rpm, 1.0f, (float)rpm_limit) :
-        clamp(rpm, -(float)rpm_limit, -1.0f);
+    min_rpm = rpm_limit < FINE_MOVE_MIN_RPM ? (float)rpm_limit : FINE_MOVE_MIN_RPM;
+    return error > 0.0f ? clamp(rpm, min_rpm, (float)rpm_limit) :
+        clamp(rpm, -(float)rpm_limit, -min_rpm);
 }
 
 static void fine_xy_velocity(float forward_error, float left_error, float max_change)
@@ -445,7 +450,7 @@ static uint8_t compute(uint32_t now)
         absf(translation) < 0.5f && absf(rotation) < 0.5f && stopped) {
         if (!settling) { settling = 1U; settle_tick = now; }
         chassis_heading.settled_ms = now - settle_tick;
-        if (chassis_heading.settled_ms >= SETTLE_MS) {
+        if (chassis_heading.settled_ms >= (fine_move ? FINE_MOVE_SETTLE_MS : SETTLE_MS)) {
             stop_wheels();
             chassis_heading.phase = 3U;
             chassis_motion.state = CHASSIS_DONE;

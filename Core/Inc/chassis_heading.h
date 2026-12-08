@@ -4,7 +4,7 @@
 
 #define CHASSIS_MAX_TURN_DEG 360.0f
 #define CHASSIS_TURN_TIMEOUT_MS 60000U
-#define CHASSIS_FINE_MOVE_RPM 30U
+#define CHASSIS_FINE_MOVE_RPM 40U
 
 typedef struct {
     float distance_kp;           /* motor RPM / mm, default 0.20 */
