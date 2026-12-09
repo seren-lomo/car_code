@@ -427,8 +427,10 @@ Section Cross References
     arm_work.o(i.start_transfer_axes) refers to arm_can.o(i.ArmCAN_MoveWithTolerance) for ArmCAN_MoveWithTolerance
     arm_work.o(i.start_transfer_axes) refers to arm_work.o(i.fail) for fail
     arm_work.o(i.start_transfer_axes) refers to arm_can.o(i.ArmCAN_AxisBusy) for ArmCAN_AxisBusy
-    arm_work.o(i.start_transfer_axes) refers to arm_work.o(.bss) for .bss
     arm_work.o(i.start_transfer_axes) refers to arm_work.o(.data) for .data
+    arm_work.o(i.start_transfer_axes) refers to arm_work.o(.constdata) for .constdata
+    arm_work.o(i.start_transfer_axes) refers to arm_can.o(.bss) for arm_motor_status
+    arm_work.o(i.start_transfer_axes) refers to arm_work.o(.bss) for .bss
     arm_work.o(i.state) refers to stm32f1xx_hal.o(i.HAL_GetTick) for HAL_GetTick
     arm_work.o(i.state) refers to arm_work.o(i.report) for report
     arm_work.o(i.state) refers to arm_work.o(.bss) for .bss
@@ -448,6 +450,7 @@ Section Cross References
     arm_work.o(i.tray_load_reach_ok) refers to arm_work.o(i.material_work) for material_work
     arm_work.o(i.tray_load_reach_ok) refers to arm_can.o(i.ArmCAN_PositionWithinCustomTolerance) for ArmCAN_PositionWithinCustomTolerance
     arm_work.o(i.tray_load_reach_ok) refers to arm_can.o(i.ArmCAN_PositionWithinTolerance) for ArmCAN_PositionWithinTolerance
+    arm_work.o(i.tray_load_reach_target) refers to arm_work.o(i.processing_work) for processing_work
     arm_work.o(i.tray_load_reach_target) refers to arm_work.o(i.material_work) for material_work
     arm_work.o(i.tray_load_yaw_target) refers to arm_work.o(i.processing_work) for processing_work
     arm_work.o(i.tray_loading_work) refers to arm_work.o(i.material_work) for material_work
@@ -476,6 +479,7 @@ Section Cross References
     arm_work.o(i.tray_pick_turn_ok) refers to arm_can.o(i.ArmCAN_PositionWithinTolerance) for ArmCAN_PositionWithinTolerance
     arm_work.o(i.tray_pick_turn_ok) refers to arm_work.o(.bss) for .bss
     arm_work.o(i.tray_pick_yaw_target) refers to arm_work.o(i.processing_work) for processing_work
+    arm_work.o(i.tray_pick_yaw_target) refers to arm_work.o(.bss) for .bss
     arm_work.o(i.tray_pose_ok) refers to arm_work.o(i.clearance_ok) for clearance_ok
     arm_work.o(i.tray_pose_ok) refers to arm_work.o(i.pose_ok) for pose_ok
     arm_work.o(i.tray_pose_ok) refers to arm_work.o(i.axis_target_ok) for axis_target_ok
@@ -4197,145 +4201,145 @@ Image Symbol Table
     i.start_rx                               0x0800b744   Section        0  route_uart.o(i.start_rx)
     start_rx                                 0x0800b745   Thumb Code    32  route_uart.o(i.start_rx)
     i.start_transfer_axes                    0x0800b76c   Section        0  arm_work.o(i.start_transfer_axes)
-    start_transfer_axes                      0x0800b76d   Thumb Code   156  arm_work.o(i.start_transfer_axes)
-    i.state                                  0x0800b810   Section        0  arm_work.o(i.state)
-    state                                    0x0800b811   Thumb Code    20  arm_work.o(i.state)
-    i.stop_wheels                            0x0800b828   Section        0  chassis_heading.o(i.stop_wheels)
-    stop_wheels                              0x0800b829   Thumb Code    80  chassis_heading.o(i.stop_wheels)
-    i.transport_plan                         0x0800b880   Section        0  arm_work.o(i.transport_plan)
-    transport_plan                           0x0800b881   Thumb Code    26  arm_work.o(i.transport_plan)
-    i.tray_begin                             0x0800b8a0   Section        0  arm_work.o(i.tray_begin)
-    tray_begin                               0x0800b8a1   Thumb Code    16  arm_work.o(i.tray_begin)
-    i.tray_home                              0x0800b8b4   Section        0  arm_work.o(i.tray_home)
-    tray_home                                0x0800b8b5   Thumb Code    90  arm_work.o(i.tray_home)
-    i.tray_index_matches                     0x0800b918   Section        0  arm_work.o(i.tray_index_matches)
-    tray_index_matches                       0x0800b919   Thumb Code    22  arm_work.o(i.tray_index_matches)
-    i.tray_load_reach_ok                     0x0800b934   Section        0  arm_work.o(i.tray_load_reach_ok)
-    tray_load_reach_ok                       0x0800b935   Thumb Code    40  arm_work.o(i.tray_load_reach_ok)
-    i.tray_load_reach_target                 0x0800b95c   Section        0  arm_work.o(i.tray_load_reach_target)
-    tray_load_reach_target                   0x0800b95d   Thumb Code    16  arm_work.o(i.tray_load_reach_target)
-    i.tray_load_yaw_target                   0x0800b974   Section        0  arm_work.o(i.tray_load_yaw_target)
-    tray_load_yaw_target                     0x0800b975   Thumb Code    12  arm_work.o(i.tray_load_yaw_target)
-    i.tray_loading_work                      0x0800b980   Section        0  arm_work.o(i.tray_loading_work)
-    tray_loading_work                        0x0800b981   Thumb Code    36  arm_work.o(i.tray_loading_work)
-    i.tray_move_axis                         0x0800b9a8   Section        0  arm_work.o(i.tray_move_axis)
-    tray_move_axis                           0x0800b9a9   Thumb Code    30  arm_work.o(i.tray_move_axis)
-    i.tray_park                              0x0800b9cc   Section        0  arm_work.o(i.tray_park)
-    tray_park                                0x0800b9cd   Thumb Code    98  arm_work.o(i.tray_park)
-    i.tray_pick_origin                       0x0800ba40   Section        0  arm_work.o(i.tray_pick_origin)
-    tray_pick_origin                         0x0800ba41   Thumb Code   146  arm_work.o(i.tray_pick_origin)
-    i.tray_pick_turn_ok                      0x0800badc   Section        0  arm_work.o(i.tray_pick_turn_ok)
-    tray_pick_turn_ok                        0x0800badd   Thumb Code    48  arm_work.o(i.tray_pick_turn_ok)
-    i.tray_pick_yaw_target                   0x0800bb10   Section        0  arm_work.o(i.tray_pick_yaw_target)
-    tray_pick_yaw_target                     0x0800bb11   Thumb Code    20  arm_work.o(i.tray_pick_yaw_target)
-    i.tray_pose_ok                           0x0800bb24   Section        0  arm_work.o(i.tray_pose_ok)
-    tray_pose_ok                             0x0800bb25   Thumb Code    62  arm_work.o(i.tray_pose_ok)
-    i.tray_preindex_next                     0x0800bb64   Section        0  arm_work.o(i.tray_preindex_next)
-    tray_preindex_next                       0x0800bb65   Thumb Code    76  arm_work.o(i.tray_preindex_next)
-    i.tray_prepare_turn                      0x0800bbb8   Section        0  arm_work.o(i.tray_prepare_turn)
-    tray_prepare_turn                        0x0800bbb9   Thumb Code    14  arm_work.o(i.tray_prepare_turn)
-    i.tray_return_yaw_ok                     0x0800bbd0   Section        0  arm_work.o(i.tray_return_yaw_ok)
-    tray_return_yaw_ok                       0x0800bbd1   Thumb Code    64  arm_work.o(i.tray_return_yaw_ok)
-    i.tray_set_index                         0x0800bc14   Section        0  arm_work.o(i.tray_set_index)
-    tray_set_index                           0x0800bc15   Thumb Code    92  arm_work.o(i.tray_set_index)
-    i.tray_slot_at_tail                      0x0800bc7c   Section        0  arm_work.o(i.tray_slot_at_tail)
-    tray_slot_at_tail                        0x0800bc7d   Thumb Code    20  arm_work.o(i.tray_slot_at_tail)
-    i.tray_start_turn_servos                 0x0800bc94   Section        0  arm_work.o(i.tray_start_turn_servos)
-    tray_start_turn_servos                   0x0800bc95   Thumb Code   130  arm_work.o(i.tray_start_turn_servos)
-    i.tray_task                              0x0800bd20   Section        0  arm_work.o(i.tray_task)
-    tray_task                                0x0800bd21   Thumb Code   812  arm_work.o(i.tray_task)
-    i.tray_transfer_clear_now                0x0800c068   Section        0  arm_work.o(i.tray_transfer_clear_now)
-    tray_transfer_clear_now                  0x0800c069   Thumb Code    42  arm_work.o(i.tray_transfer_clear_now)
-    i.tray_transfer_height_ok                0x0800c09c   Section        0  arm_work.o(i.tray_transfer_height_ok)
-    tray_transfer_height_ok                  0x0800c09d   Thumb Code    36  arm_work.o(i.tray_transfer_height_ok)
-    i.tray_transfer_plan                     0x0800c0cc   Section        0  arm_work.o(i.tray_transfer_plan)
-    tray_transfer_plan                       0x0800c0cd   Thumb Code   144  arm_work.o(i.tray_transfer_plan)
-    i.tray_wait                              0x0800c168   Section        0  arm_work.o(i.tray_wait)
-    tray_wait                                0x0800c169   Thumb Code    16  arm_work.o(i.tray_wait)
-    i.u16                                    0x0800c17c   Section        0  arm_work.o(i.u16)
-    u16                                      0x0800c17d   Thumb Code    10  arm_work.o(i.u16)
-    i.u16                                    0x0800c186   Section        0  route.o(i.u16)
-    u16                                      0x0800c187   Thumb Code    10  route.o(i.u16)
-    i.u32                                    0x0800c190   Section        0  arm_work.o(i.u32)
-    u32                                      0x0800c191   Thumb Code    22  arm_work.o(i.u32)
-    i.u32                                    0x0800c1a6   Section        0  route.o(i.u32)
-    u32                                      0x0800c1a7   Thumb Code    22  route.o(i.u32)
-    i.update_leg_pose                        0x0800c1bc   Section        0  route.o(i.update_leg_pose)
-    update_leg_pose                          0x0800c1bd   Thumb Code    82  route.o(i.update_leg_pose)
-    i.uxListRemove                           0x0800c21c   Section        0  list.o(i.uxListRemove)
-    i.vApplicationGetIdleTaskMemory          0x0800c244   Section        0  freertos.o(i.vApplicationGetIdleTaskMemory)
-    i.vListInitialise                        0x0800c258   Section        0  list.o(i.vListInitialise)
-    i.vListInitialiseItem                    0x0800c26e   Section        0  list.o(i.vListInitialiseItem)
-    i.vListInsert                            0x0800c274   Section        0  list.o(i.vListInsert)
-    i.vListInsertEnd                         0x0800c2a4   Section        0  list.o(i.vListInsertEnd)
-    i.vPortEnterCritical                     0x0800c2bc   Section        0  port.o(i.vPortEnterCritical)
-    i.vPortExitCritical                      0x0800c2fc   Section        0  port.o(i.vPortExitCritical)
-    i.vPortFree                              0x0800c328   Section        0  heap_4.o(i.vPortFree)
-    i.vPortSetupTimerInterrupt               0x0800c38c   Section        0  port.o(i.vPortSetupTimerInterrupt)
-    i.vTaskDelay                             0x0800c3b0   Section        0  tasks.o(i.vTaskDelay)
-    i.vTaskStartScheduler                    0x0800c400   Section        0  tasks.o(i.vTaskStartScheduler)
-    i.vTaskSuspendAll                        0x0800c488   Section        0  tasks.o(i.vTaskSuspendAll)
-    i.vTaskSwitchContext                     0x0800c498   Section        0  tasks.o(i.vTaskSwitchContext)
-    i.valid_config                           0x0800c4f8   Section        0  chassis_heading.o(i.valid_config)
-    valid_config                             0x0800c4f9   Thumb Code   276  chassis_heading.o(i.valid_config)
-    i.vision_message                         0x0800c650   Section        0  route.o(i.vision_message)
-    vision_message                           0x0800c651   Thumb Code   498  route.o(i.vision_message)
-    i.work_known                             0x0800c854   Section        0  arm_work.o(i.work_known)
-    work_known                               0x0800c855   Thumb Code    14  arm_work.o(i.work_known)
-    i.work_yaw                               0x0800c864   Section        0  route.o(i.work_yaw)
-    work_yaw                                 0x0800c865   Thumb Code    74  route.o(i.work_yaw)
-    i.wrap                                   0x0800c8bc   Section        0  chassis_heading.o(i.wrap)
-    wrap                                     0x0800c8bd   Thumb Code    34  chassis_heading.o(i.wrap)
-    i.wrap                                   0x0800c8ec   Section        0  route.o(i.wrap)
-    wrap                                     0x0800c8ed   Thumb Code    34  route.o(i.wrap)
-    i.wrap_angle                             0x0800c91c   Section        0  imu.o(i.wrap_angle)
-    wrap_angle                               0x0800c91d   Thumb Code    34  imu.o(i.wrap_angle)
-    i.xPortStartScheduler                    0x0800c94c   Section        0  port.o(i.xPortStartScheduler)
-    i.xTaskCreate                            0x0800c9f4   Section        0  tasks.o(i.xTaskCreate)
-    i.xTaskCreateStatic                      0x0800ca58   Section        0  tasks.o(i.xTaskCreateStatic)
-    i.xTaskIncrementTick                     0x0800cab4   Section        0  tasks.o(i.xTaskIncrementTick)
-    i.xTaskResumeAll                         0x0800cb84   Section        0  tasks.o(i.xTaskResumeAll)
-    i.xy_ok                                  0x0800cc50   Section        0  route.o(i.xy_ok)
-    xy_ok                                    0x0800cc51   Thumb Code    18  route.o(i.xy_ok)
-    i.yaw_clear_now                          0x0800cc68   Section        0  arm_work.o(i.yaw_clear_now)
-    yaw_clear_now                            0x0800cc69   Thumb Code    36  arm_work.o(i.yaw_clear_now)
-    i.zero                                   0x0800cc98   Section        0  arm_work.o(i.zero)
-    zero                                     0x0800cc99   Thumb Code    66  arm_work.o(i.zero)
-    x$fpl$fadd                               0x0800cce4   Section      196  faddsub_clz.o(x$fpl$fadd)
-    _fadd1                                   0x0800ccf3   Thumb Code     0  faddsub_clz.o(x$fpl$fadd)
-    x$fpl$fcheck1                            0x0800cda8   Section       12  fcheck1.o(x$fpl$fcheck1)
-    x$fpl$fcmpinf                            0x0800cdb4   Section       24  fcmpi.o(x$fpl$fcmpinf)
-    x$fpl$fdiv                               0x0800cdcc   Section      388  fdiv.o(x$fpl$fdiv)
-    _fdiv1                                   0x0800cdcd   Thumb Code     0  fdiv.o(x$fpl$fdiv)
-    x$fpl$ffix                               0x0800cf50   Section       54  ffix.o(x$fpl$ffix)
-    x$fpl$ffixu                              0x0800cf88   Section       62  ffixu.o(x$fpl$ffixu)
-    x$fpl$fflt                               0x0800cfc8   Section       48  fflt_clz.o(x$fpl$fflt)
-    x$fpl$ffltll                             0x0800cff8   Section       96  ffltll_clz.o(x$fpl$ffltll)
-    x$fpl$ffltu                              0x0800d058   Section       38  fflt_clz.o(x$fpl$ffltu)
-    x$fpl$fleqf                              0x0800d080   Section      104  fleqf.o(x$fpl$fleqf)
-    x$fpl$fmul                               0x0800d0e8   Section      258  fmul.o(x$fpl$fmul)
-    x$fpl$fnaninf                            0x0800d1ea   Section      140  fnaninf.o(x$fpl$fnaninf)
-    x$fpl$fretinf                            0x0800d276   Section       10  fretinf.o(x$fpl$fretinf)
-    x$fpl$frleqf                             0x0800d280   Section       98  frleqf.o(x$fpl$frleqf)
-    x$fpl$frsb                               0x0800d2e2   Section       20  faddsub_clz.o(x$fpl$frsb)
-    x$fpl$fsub                               0x0800d2f8   Section      234  faddsub_clz.o(x$fpl$fsub)
-    _fsub1                                   0x0800d307   Thumb Code     0  faddsub_clz.o(x$fpl$fsub)
-    x$fpl$retnan                             0x0800d3e2   Section      100  retnan.o(x$fpl$retnan)
-    x$fpl$scalbnf                            0x0800d446   Section       76  scalbnf.o(x$fpl$scalbnf)
-    x$fpl$trapveneer                         0x0800d492   Section       48  trapv.o(x$fpl$trapveneer)
-    x$fpl$usenofp                            0x0800d4c2   Section        0  usenofp.o(x$fpl$usenofp)
-    .constdata                               0x0800d4c4   Section       60  arm_work.o(.constdata)
-    tray_processing_load_actions             0x0800d4c8   Data           6  arm_work.o(.constdata)
-    tray_load_actions                        0x0800d4d6   Data           7  arm_work.o(.constdata)
-    tray_unload_actions                      0x0800d4dd   Data          10  arm_work.o(.constdata)
-    .constdata                               0x0800d500   Section        4  route.o(.constdata)
-    .constdata                               0x0800d504   Section      112  freertos.o(.constdata)
-    .constdata                               0x0800d574   Section       18  stm32f1xx_hal_rcc.o(.constdata)
-    aPredivFactorTable                       0x0800d574   Data           2  stm32f1xx_hal_rcc.o(.constdata)
-    aPLLMULFactorTable                       0x0800d576   Data          16  stm32f1xx_hal_rcc.o(.constdata)
-    .constdata                               0x0800d586   Section       16  system_stm32f1xx.o(.constdata)
-    .constdata                               0x0800d596   Section        8  system_stm32f1xx.o(.constdata)
-    .conststring                             0x0800d5a0   Section       48  freertos.o(.conststring)
+    start_transfer_axes                      0x0800b76d   Thumb Code   178  arm_work.o(i.start_transfer_axes)
+    i.state                                  0x0800b830   Section        0  arm_work.o(i.state)
+    state                                    0x0800b831   Thumb Code    20  arm_work.o(i.state)
+    i.stop_wheels                            0x0800b848   Section        0  chassis_heading.o(i.stop_wheels)
+    stop_wheels                              0x0800b849   Thumb Code    80  chassis_heading.o(i.stop_wheels)
+    i.transport_plan                         0x0800b8a0   Section        0  arm_work.o(i.transport_plan)
+    transport_plan                           0x0800b8a1   Thumb Code    26  arm_work.o(i.transport_plan)
+    i.tray_begin                             0x0800b8c0   Section        0  arm_work.o(i.tray_begin)
+    tray_begin                               0x0800b8c1   Thumb Code    16  arm_work.o(i.tray_begin)
+    i.tray_home                              0x0800b8d4   Section        0  arm_work.o(i.tray_home)
+    tray_home                                0x0800b8d5   Thumb Code    90  arm_work.o(i.tray_home)
+    i.tray_index_matches                     0x0800b938   Section        0  arm_work.o(i.tray_index_matches)
+    tray_index_matches                       0x0800b939   Thumb Code    22  arm_work.o(i.tray_index_matches)
+    i.tray_load_reach_ok                     0x0800b954   Section        0  arm_work.o(i.tray_load_reach_ok)
+    tray_load_reach_ok                       0x0800b955   Thumb Code    40  arm_work.o(i.tray_load_reach_ok)
+    i.tray_load_reach_target                 0x0800b97c   Section        0  arm_work.o(i.tray_load_reach_target)
+    tray_load_reach_target                   0x0800b97d   Thumb Code    26  arm_work.o(i.tray_load_reach_target)
+    i.tray_load_yaw_target                   0x0800b9a4   Section        0  arm_work.o(i.tray_load_yaw_target)
+    tray_load_yaw_target                     0x0800b9a5   Thumb Code    12  arm_work.o(i.tray_load_yaw_target)
+    i.tray_loading_work                      0x0800b9b0   Section        0  arm_work.o(i.tray_loading_work)
+    tray_loading_work                        0x0800b9b1   Thumb Code    36  arm_work.o(i.tray_loading_work)
+    i.tray_move_axis                         0x0800b9d8   Section        0  arm_work.o(i.tray_move_axis)
+    tray_move_axis                           0x0800b9d9   Thumb Code    30  arm_work.o(i.tray_move_axis)
+    i.tray_park                              0x0800b9fc   Section        0  arm_work.o(i.tray_park)
+    tray_park                                0x0800b9fd   Thumb Code    98  arm_work.o(i.tray_park)
+    i.tray_pick_origin                       0x0800ba70   Section        0  arm_work.o(i.tray_pick_origin)
+    tray_pick_origin                         0x0800ba71   Thumb Code   146  arm_work.o(i.tray_pick_origin)
+    i.tray_pick_turn_ok                      0x0800bb0c   Section        0  arm_work.o(i.tray_pick_turn_ok)
+    tray_pick_turn_ok                        0x0800bb0d   Thumb Code    48  arm_work.o(i.tray_pick_turn_ok)
+    i.tray_pick_yaw_target                   0x0800bb40   Section        0  arm_work.o(i.tray_pick_yaw_target)
+    tray_pick_yaw_target                     0x0800bb41   Thumb Code    40  arm_work.o(i.tray_pick_yaw_target)
+    i.tray_pose_ok                           0x0800bb6c   Section        0  arm_work.o(i.tray_pose_ok)
+    tray_pose_ok                             0x0800bb6d   Thumb Code    62  arm_work.o(i.tray_pose_ok)
+    i.tray_preindex_next                     0x0800bbac   Section        0  arm_work.o(i.tray_preindex_next)
+    tray_preindex_next                       0x0800bbad   Thumb Code    76  arm_work.o(i.tray_preindex_next)
+    i.tray_prepare_turn                      0x0800bc00   Section        0  arm_work.o(i.tray_prepare_turn)
+    tray_prepare_turn                        0x0800bc01   Thumb Code    14  arm_work.o(i.tray_prepare_turn)
+    i.tray_return_yaw_ok                     0x0800bc18   Section        0  arm_work.o(i.tray_return_yaw_ok)
+    tray_return_yaw_ok                       0x0800bc19   Thumb Code    64  arm_work.o(i.tray_return_yaw_ok)
+    i.tray_set_index                         0x0800bc5c   Section        0  arm_work.o(i.tray_set_index)
+    tray_set_index                           0x0800bc5d   Thumb Code    92  arm_work.o(i.tray_set_index)
+    i.tray_slot_at_tail                      0x0800bcc4   Section        0  arm_work.o(i.tray_slot_at_tail)
+    tray_slot_at_tail                        0x0800bcc5   Thumb Code    20  arm_work.o(i.tray_slot_at_tail)
+    i.tray_start_turn_servos                 0x0800bcdc   Section        0  arm_work.o(i.tray_start_turn_servos)
+    tray_start_turn_servos                   0x0800bcdd   Thumb Code   130  arm_work.o(i.tray_start_turn_servos)
+    i.tray_task                              0x0800bd68   Section        0  arm_work.o(i.tray_task)
+    tray_task                                0x0800bd69   Thumb Code   812  arm_work.o(i.tray_task)
+    i.tray_transfer_clear_now                0x0800c0b0   Section        0  arm_work.o(i.tray_transfer_clear_now)
+    tray_transfer_clear_now                  0x0800c0b1   Thumb Code    42  arm_work.o(i.tray_transfer_clear_now)
+    i.tray_transfer_height_ok                0x0800c0e4   Section        0  arm_work.o(i.tray_transfer_height_ok)
+    tray_transfer_height_ok                  0x0800c0e5   Thumb Code    36  arm_work.o(i.tray_transfer_height_ok)
+    i.tray_transfer_plan                     0x0800c114   Section        0  arm_work.o(i.tray_transfer_plan)
+    tray_transfer_plan                       0x0800c115   Thumb Code   144  arm_work.o(i.tray_transfer_plan)
+    i.tray_wait                              0x0800c1b0   Section        0  arm_work.o(i.tray_wait)
+    tray_wait                                0x0800c1b1   Thumb Code    16  arm_work.o(i.tray_wait)
+    i.u16                                    0x0800c1c4   Section        0  arm_work.o(i.u16)
+    u16                                      0x0800c1c5   Thumb Code    10  arm_work.o(i.u16)
+    i.u16                                    0x0800c1ce   Section        0  route.o(i.u16)
+    u16                                      0x0800c1cf   Thumb Code    10  route.o(i.u16)
+    i.u32                                    0x0800c1d8   Section        0  arm_work.o(i.u32)
+    u32                                      0x0800c1d9   Thumb Code    22  arm_work.o(i.u32)
+    i.u32                                    0x0800c1ee   Section        0  route.o(i.u32)
+    u32                                      0x0800c1ef   Thumb Code    22  route.o(i.u32)
+    i.update_leg_pose                        0x0800c204   Section        0  route.o(i.update_leg_pose)
+    update_leg_pose                          0x0800c205   Thumb Code    82  route.o(i.update_leg_pose)
+    i.uxListRemove                           0x0800c264   Section        0  list.o(i.uxListRemove)
+    i.vApplicationGetIdleTaskMemory          0x0800c28c   Section        0  freertos.o(i.vApplicationGetIdleTaskMemory)
+    i.vListInitialise                        0x0800c2a0   Section        0  list.o(i.vListInitialise)
+    i.vListInitialiseItem                    0x0800c2b6   Section        0  list.o(i.vListInitialiseItem)
+    i.vListInsert                            0x0800c2bc   Section        0  list.o(i.vListInsert)
+    i.vListInsertEnd                         0x0800c2ec   Section        0  list.o(i.vListInsertEnd)
+    i.vPortEnterCritical                     0x0800c304   Section        0  port.o(i.vPortEnterCritical)
+    i.vPortExitCritical                      0x0800c344   Section        0  port.o(i.vPortExitCritical)
+    i.vPortFree                              0x0800c370   Section        0  heap_4.o(i.vPortFree)
+    i.vPortSetupTimerInterrupt               0x0800c3d4   Section        0  port.o(i.vPortSetupTimerInterrupt)
+    i.vTaskDelay                             0x0800c3f8   Section        0  tasks.o(i.vTaskDelay)
+    i.vTaskStartScheduler                    0x0800c448   Section        0  tasks.o(i.vTaskStartScheduler)
+    i.vTaskSuspendAll                        0x0800c4d0   Section        0  tasks.o(i.vTaskSuspendAll)
+    i.vTaskSwitchContext                     0x0800c4e0   Section        0  tasks.o(i.vTaskSwitchContext)
+    i.valid_config                           0x0800c540   Section        0  chassis_heading.o(i.valid_config)
+    valid_config                             0x0800c541   Thumb Code   276  chassis_heading.o(i.valid_config)
+    i.vision_message                         0x0800c698   Section        0  route.o(i.vision_message)
+    vision_message                           0x0800c699   Thumb Code   498  route.o(i.vision_message)
+    i.work_known                             0x0800c89c   Section        0  arm_work.o(i.work_known)
+    work_known                               0x0800c89d   Thumb Code    14  arm_work.o(i.work_known)
+    i.work_yaw                               0x0800c8ac   Section        0  route.o(i.work_yaw)
+    work_yaw                                 0x0800c8ad   Thumb Code    74  route.o(i.work_yaw)
+    i.wrap                                   0x0800c904   Section        0  chassis_heading.o(i.wrap)
+    wrap                                     0x0800c905   Thumb Code    34  chassis_heading.o(i.wrap)
+    i.wrap                                   0x0800c934   Section        0  route.o(i.wrap)
+    wrap                                     0x0800c935   Thumb Code    34  route.o(i.wrap)
+    i.wrap_angle                             0x0800c964   Section        0  imu.o(i.wrap_angle)
+    wrap_angle                               0x0800c965   Thumb Code    34  imu.o(i.wrap_angle)
+    i.xPortStartScheduler                    0x0800c994   Section        0  port.o(i.xPortStartScheduler)
+    i.xTaskCreate                            0x0800ca3c   Section        0  tasks.o(i.xTaskCreate)
+    i.xTaskCreateStatic                      0x0800caa0   Section        0  tasks.o(i.xTaskCreateStatic)
+    i.xTaskIncrementTick                     0x0800cafc   Section        0  tasks.o(i.xTaskIncrementTick)
+    i.xTaskResumeAll                         0x0800cbcc   Section        0  tasks.o(i.xTaskResumeAll)
+    i.xy_ok                                  0x0800cc98   Section        0  route.o(i.xy_ok)
+    xy_ok                                    0x0800cc99   Thumb Code    18  route.o(i.xy_ok)
+    i.yaw_clear_now                          0x0800ccb0   Section        0  arm_work.o(i.yaw_clear_now)
+    yaw_clear_now                            0x0800ccb1   Thumb Code    36  arm_work.o(i.yaw_clear_now)
+    i.zero                                   0x0800cce0   Section        0  arm_work.o(i.zero)
+    zero                                     0x0800cce1   Thumb Code    66  arm_work.o(i.zero)
+    x$fpl$fadd                               0x0800cd2c   Section      196  faddsub_clz.o(x$fpl$fadd)
+    _fadd1                                   0x0800cd3b   Thumb Code     0  faddsub_clz.o(x$fpl$fadd)
+    x$fpl$fcheck1                            0x0800cdf0   Section       12  fcheck1.o(x$fpl$fcheck1)
+    x$fpl$fcmpinf                            0x0800cdfc   Section       24  fcmpi.o(x$fpl$fcmpinf)
+    x$fpl$fdiv                               0x0800ce14   Section      388  fdiv.o(x$fpl$fdiv)
+    _fdiv1                                   0x0800ce15   Thumb Code     0  fdiv.o(x$fpl$fdiv)
+    x$fpl$ffix                               0x0800cf98   Section       54  ffix.o(x$fpl$ffix)
+    x$fpl$ffixu                              0x0800cfd0   Section       62  ffixu.o(x$fpl$ffixu)
+    x$fpl$fflt                               0x0800d010   Section       48  fflt_clz.o(x$fpl$fflt)
+    x$fpl$ffltll                             0x0800d040   Section       96  ffltll_clz.o(x$fpl$ffltll)
+    x$fpl$ffltu                              0x0800d0a0   Section       38  fflt_clz.o(x$fpl$ffltu)
+    x$fpl$fleqf                              0x0800d0c8   Section      104  fleqf.o(x$fpl$fleqf)
+    x$fpl$fmul                               0x0800d130   Section      258  fmul.o(x$fpl$fmul)
+    x$fpl$fnaninf                            0x0800d232   Section      140  fnaninf.o(x$fpl$fnaninf)
+    x$fpl$fretinf                            0x0800d2be   Section       10  fretinf.o(x$fpl$fretinf)
+    x$fpl$frleqf                             0x0800d2c8   Section       98  frleqf.o(x$fpl$frleqf)
+    x$fpl$frsb                               0x0800d32a   Section       20  faddsub_clz.o(x$fpl$frsb)
+    x$fpl$fsub                               0x0800d340   Section      234  faddsub_clz.o(x$fpl$fsub)
+    _fsub1                                   0x0800d34f   Thumb Code     0  faddsub_clz.o(x$fpl$fsub)
+    x$fpl$retnan                             0x0800d42a   Section      100  retnan.o(x$fpl$retnan)
+    x$fpl$scalbnf                            0x0800d48e   Section       76  scalbnf.o(x$fpl$scalbnf)
+    x$fpl$trapveneer                         0x0800d4da   Section       48  trapv.o(x$fpl$trapveneer)
+    x$fpl$usenofp                            0x0800d50a   Section        0  usenofp.o(x$fpl$usenofp)
+    .constdata                               0x0800d50c   Section       60  arm_work.o(.constdata)
+    tray_processing_load_actions             0x0800d510   Data           6  arm_work.o(.constdata)
+    tray_load_actions                        0x0800d51e   Data           7  arm_work.o(.constdata)
+    tray_unload_actions                      0x0800d525   Data          10  arm_work.o(.constdata)
+    .constdata                               0x0800d548   Section        4  route.o(.constdata)
+    .constdata                               0x0800d54c   Section      112  freertos.o(.constdata)
+    .constdata                               0x0800d5bc   Section       18  stm32f1xx_hal_rcc.o(.constdata)
+    aPredivFactorTable                       0x0800d5bc   Data           2  stm32f1xx_hal_rcc.o(.constdata)
+    aPLLMULFactorTable                       0x0800d5be   Data          16  stm32f1xx_hal_rcc.o(.constdata)
+    .constdata                               0x0800d5ce   Section       16  system_stm32f1xx.o(.constdata)
+    .constdata                               0x0800d5de   Section        8  system_stm32f1xx.o(.constdata)
+    .conststring                             0x0800d5e8   Section       48  freertos.o(.conststring)
     .data                                    0x20000000   Section       84  chassis_debug.o(.data)
     key_raw                                  0x20000000   Data           1  chassis_debug.o(.data)
     key_stable                               0x20000001   Data           1  chassis_debug.o(.data)
@@ -5006,64 +5010,64 @@ Image Symbol Table
     osThreadCreate                           0x0800a02b   Thumb Code    88  cmsis_os.o(i.osThreadCreate)
     pvPortMalloc                             0x0800a94d   Thumb Code   214  heap_4.o(i.pvPortMalloc)
     pxPortInitialiseStack                    0x0800aa29   Thumb Code    24  port.o(i.pxPortInitialiseStack)
-    uxListRemove                             0x0800c21d   Thumb Code    38  list.o(i.uxListRemove)
-    vApplicationGetIdleTaskMemory            0x0800c245   Thumb Code    16  freertos.o(i.vApplicationGetIdleTaskMemory)
-    vListInitialise                          0x0800c259   Thumb Code    22  list.o(i.vListInitialise)
-    vListInitialiseItem                      0x0800c26f   Thumb Code     6  list.o(i.vListInitialiseItem)
-    vListInsert                              0x0800c275   Thumb Code    48  list.o(i.vListInsert)
-    vListInsertEnd                           0x0800c2a5   Thumb Code    24  list.o(i.vListInsertEnd)
-    vPortEnterCritical                       0x0800c2bd   Thumb Code    54  port.o(i.vPortEnterCritical)
-    vPortExitCritical                        0x0800c2fd   Thumb Code    38  port.o(i.vPortExitCritical)
-    vPortFree                                0x0800c329   Thumb Code    94  heap_4.o(i.vPortFree)
-    vPortSetupTimerInterrupt                 0x0800c38d   Thumb Code    32  port.o(i.vPortSetupTimerInterrupt)
-    vTaskDelay                               0x0800c3b1   Thumb Code    70  tasks.o(i.vTaskDelay)
-    vTaskStartScheduler                      0x0800c401   Thumb Code   118  tasks.o(i.vTaskStartScheduler)
-    vTaskSuspendAll                          0x0800c489   Thumb Code    10  tasks.o(i.vTaskSuspendAll)
-    vTaskSwitchContext                       0x0800c499   Thumb Code    86  tasks.o(i.vTaskSwitchContext)
-    xPortStartScheduler                      0x0800c94d   Thumb Code   154  port.o(i.xPortStartScheduler)
-    xTaskCreate                              0x0800c9f5   Thumb Code   100  tasks.o(i.xTaskCreate)
-    xTaskCreateStatic                        0x0800ca59   Thumb Code    92  tasks.o(i.xTaskCreateStatic)
-    xTaskIncrementTick                       0x0800cab5   Thumb Code   198  tasks.o(i.xTaskIncrementTick)
-    xTaskResumeAll                           0x0800cb85   Thumb Code   192  tasks.o(i.xTaskResumeAll)
-    __aeabi_fadd                             0x0800cce5   Thumb Code     0  faddsub_clz.o(x$fpl$fadd)
-    _fadd                                    0x0800cce5   Thumb Code   196  faddsub_clz.o(x$fpl$fadd)
-    __fpl_fcheck_NaN1                        0x0800cda9   Thumb Code     6  fcheck1.o(x$fpl$fcheck1)
-    __fpl_fcmp_Inf                           0x0800cdb5   Thumb Code    24  fcmpi.o(x$fpl$fcmpinf)
-    __aeabi_fdiv                             0x0800cdcd   Thumb Code     0  fdiv.o(x$fpl$fdiv)
-    _fdiv                                    0x0800cdcd   Thumb Code   384  fdiv.o(x$fpl$fdiv)
-    __aeabi_f2iz                             0x0800cf51   Thumb Code     0  ffix.o(x$fpl$ffix)
-    _ffix                                    0x0800cf51   Thumb Code    54  ffix.o(x$fpl$ffix)
-    __aeabi_f2uiz                            0x0800cf89   Thumb Code     0  ffixu.o(x$fpl$ffixu)
-    _ffixu                                   0x0800cf89   Thumb Code    62  ffixu.o(x$fpl$ffixu)
-    __aeabi_i2f                              0x0800cfc9   Thumb Code     0  fflt_clz.o(x$fpl$fflt)
-    _fflt                                    0x0800cfc9   Thumb Code    48  fflt_clz.o(x$fpl$fflt)
-    __aeabi_ul2f                             0x0800cff9   Thumb Code     0  ffltll_clz.o(x$fpl$ffltll)
-    _ll_uto_f                                0x0800cff9   Thumb Code     6  ffltll_clz.o(x$fpl$ffltll)
-    __aeabi_l2f                              0x0800cfff   Thumb Code     0  ffltll_clz.o(x$fpl$ffltll)
-    _ll_sto_f                                0x0800cfff   Thumb Code    90  ffltll_clz.o(x$fpl$ffltll)
-    __aeabi_ui2f                             0x0800d059   Thumb Code     0  fflt_clz.o(x$fpl$ffltu)
-    _ffltu                                   0x0800d059   Thumb Code    38  fflt_clz.o(x$fpl$ffltu)
-    __aeabi_cfcmple                          0x0800d081   Thumb Code     0  fleqf.o(x$fpl$fleqf)
-    _fcmple                                  0x0800d081   Thumb Code   104  fleqf.o(x$fpl$fleqf)
-    __fpl_fcmple_InfNaN                      0x0800d0d3   Thumb Code     0  fleqf.o(x$fpl$fleqf)
-    __aeabi_fmul                             0x0800d0e9   Thumb Code     0  fmul.o(x$fpl$fmul)
-    _fmul                                    0x0800d0e9   Thumb Code   258  fmul.o(x$fpl$fmul)
-    __fpl_fnaninf                            0x0800d1eb   Thumb Code   140  fnaninf.o(x$fpl$fnaninf)
-    __fpl_fretinf                            0x0800d277   Thumb Code    10  fretinf.o(x$fpl$fretinf)
-    __aeabi_cfrcmple                         0x0800d281   Thumb Code     0  frleqf.o(x$fpl$frleqf)
-    _frcmple                                 0x0800d281   Thumb Code    98  frleqf.o(x$fpl$frleqf)
-    __aeabi_frsub                            0x0800d2e3   Thumb Code     0  faddsub_clz.o(x$fpl$frsb)
-    _frsb                                    0x0800d2e3   Thumb Code    20  faddsub_clz.o(x$fpl$frsb)
-    __aeabi_fsub                             0x0800d2f9   Thumb Code     0  faddsub_clz.o(x$fpl$fsub)
-    _fsub                                    0x0800d2f9   Thumb Code   234  faddsub_clz.o(x$fpl$fsub)
-    __fpl_return_NaN                         0x0800d3e3   Thumb Code   100  retnan.o(x$fpl$retnan)
-    __ARM_scalbnf                            0x0800d447   Thumb Code    76  scalbnf.o(x$fpl$scalbnf)
-    __fpl_cmpreturn                          0x0800d493   Thumb Code    48  trapv.o(x$fpl$trapveneer)
-    __I$use$fp                               0x0800d4c2   Number         0  usenofp.o(x$fpl$usenofp)
-    AHBPrescTable                            0x0800d586   Data          16  system_stm32f1xx.o(.constdata)
-    APBPrescTable                            0x0800d596   Data           8  system_stm32f1xx.o(.constdata)
-    Region$$Table$$Base                      0x0800d5d0   Number         0  anon$$obj.o(Region$$Table)
-    Region$$Table$$Limit                     0x0800d5f0   Number         0  anon$$obj.o(Region$$Table)
+    uxListRemove                             0x0800c265   Thumb Code    38  list.o(i.uxListRemove)
+    vApplicationGetIdleTaskMemory            0x0800c28d   Thumb Code    16  freertos.o(i.vApplicationGetIdleTaskMemory)
+    vListInitialise                          0x0800c2a1   Thumb Code    22  list.o(i.vListInitialise)
+    vListInitialiseItem                      0x0800c2b7   Thumb Code     6  list.o(i.vListInitialiseItem)
+    vListInsert                              0x0800c2bd   Thumb Code    48  list.o(i.vListInsert)
+    vListInsertEnd                           0x0800c2ed   Thumb Code    24  list.o(i.vListInsertEnd)
+    vPortEnterCritical                       0x0800c305   Thumb Code    54  port.o(i.vPortEnterCritical)
+    vPortExitCritical                        0x0800c345   Thumb Code    38  port.o(i.vPortExitCritical)
+    vPortFree                                0x0800c371   Thumb Code    94  heap_4.o(i.vPortFree)
+    vPortSetupTimerInterrupt                 0x0800c3d5   Thumb Code    32  port.o(i.vPortSetupTimerInterrupt)
+    vTaskDelay                               0x0800c3f9   Thumb Code    70  tasks.o(i.vTaskDelay)
+    vTaskStartScheduler                      0x0800c449   Thumb Code   118  tasks.o(i.vTaskStartScheduler)
+    vTaskSuspendAll                          0x0800c4d1   Thumb Code    10  tasks.o(i.vTaskSuspendAll)
+    vTaskSwitchContext                       0x0800c4e1   Thumb Code    86  tasks.o(i.vTaskSwitchContext)
+    xPortStartScheduler                      0x0800c995   Thumb Code   154  port.o(i.xPortStartScheduler)
+    xTaskCreate                              0x0800ca3d   Thumb Code   100  tasks.o(i.xTaskCreate)
+    xTaskCreateStatic                        0x0800caa1   Thumb Code    92  tasks.o(i.xTaskCreateStatic)
+    xTaskIncrementTick                       0x0800cafd   Thumb Code   198  tasks.o(i.xTaskIncrementTick)
+    xTaskResumeAll                           0x0800cbcd   Thumb Code   192  tasks.o(i.xTaskResumeAll)
+    __aeabi_fadd                             0x0800cd2d   Thumb Code     0  faddsub_clz.o(x$fpl$fadd)
+    _fadd                                    0x0800cd2d   Thumb Code   196  faddsub_clz.o(x$fpl$fadd)
+    __fpl_fcheck_NaN1                        0x0800cdf1   Thumb Code     6  fcheck1.o(x$fpl$fcheck1)
+    __fpl_fcmp_Inf                           0x0800cdfd   Thumb Code    24  fcmpi.o(x$fpl$fcmpinf)
+    __aeabi_fdiv                             0x0800ce15   Thumb Code     0  fdiv.o(x$fpl$fdiv)
+    _fdiv                                    0x0800ce15   Thumb Code   384  fdiv.o(x$fpl$fdiv)
+    __aeabi_f2iz                             0x0800cf99   Thumb Code     0  ffix.o(x$fpl$ffix)
+    _ffix                                    0x0800cf99   Thumb Code    54  ffix.o(x$fpl$ffix)
+    __aeabi_f2uiz                            0x0800cfd1   Thumb Code     0  ffixu.o(x$fpl$ffixu)
+    _ffixu                                   0x0800cfd1   Thumb Code    62  ffixu.o(x$fpl$ffixu)
+    __aeabi_i2f                              0x0800d011   Thumb Code     0  fflt_clz.o(x$fpl$fflt)
+    _fflt                                    0x0800d011   Thumb Code    48  fflt_clz.o(x$fpl$fflt)
+    __aeabi_ul2f                             0x0800d041   Thumb Code     0  ffltll_clz.o(x$fpl$ffltll)
+    _ll_uto_f                                0x0800d041   Thumb Code     6  ffltll_clz.o(x$fpl$ffltll)
+    __aeabi_l2f                              0x0800d047   Thumb Code     0  ffltll_clz.o(x$fpl$ffltll)
+    _ll_sto_f                                0x0800d047   Thumb Code    90  ffltll_clz.o(x$fpl$ffltll)
+    __aeabi_ui2f                             0x0800d0a1   Thumb Code     0  fflt_clz.o(x$fpl$ffltu)
+    _ffltu                                   0x0800d0a1   Thumb Code    38  fflt_clz.o(x$fpl$ffltu)
+    __aeabi_cfcmple                          0x0800d0c9   Thumb Code     0  fleqf.o(x$fpl$fleqf)
+    _fcmple                                  0x0800d0c9   Thumb Code   104  fleqf.o(x$fpl$fleqf)
+    __fpl_fcmple_InfNaN                      0x0800d11b   Thumb Code     0  fleqf.o(x$fpl$fleqf)
+    __aeabi_fmul                             0x0800d131   Thumb Code     0  fmul.o(x$fpl$fmul)
+    _fmul                                    0x0800d131   Thumb Code   258  fmul.o(x$fpl$fmul)
+    __fpl_fnaninf                            0x0800d233   Thumb Code   140  fnaninf.o(x$fpl$fnaninf)
+    __fpl_fretinf                            0x0800d2bf   Thumb Code    10  fretinf.o(x$fpl$fretinf)
+    __aeabi_cfrcmple                         0x0800d2c9   Thumb Code     0  frleqf.o(x$fpl$frleqf)
+    _frcmple                                 0x0800d2c9   Thumb Code    98  frleqf.o(x$fpl$frleqf)
+    __aeabi_frsub                            0x0800d32b   Thumb Code     0  faddsub_clz.o(x$fpl$frsb)
+    _frsb                                    0x0800d32b   Thumb Code    20  faddsub_clz.o(x$fpl$frsb)
+    __aeabi_fsub                             0x0800d341   Thumb Code     0  faddsub_clz.o(x$fpl$fsub)
+    _fsub                                    0x0800d341   Thumb Code   234  faddsub_clz.o(x$fpl$fsub)
+    __fpl_return_NaN                         0x0800d42b   Thumb Code   100  retnan.o(x$fpl$retnan)
+    __ARM_scalbnf                            0x0800d48f   Thumb Code    76  scalbnf.o(x$fpl$scalbnf)
+    __fpl_cmpreturn                          0x0800d4db   Thumb Code    48  trapv.o(x$fpl$trapveneer)
+    __I$use$fp                               0x0800d50a   Number         0  usenofp.o(x$fpl$usenofp)
+    AHBPrescTable                            0x0800d5ce   Data          16  system_stm32f1xx.o(.constdata)
+    APBPrescTable                            0x0800d5de   Data           8  system_stm32f1xx.o(.constdata)
+    Region$$Table$$Base                      0x0800d618   Number         0  anon$$obj.o(Region$$Table)
+    Region$$Table$$Limit                     0x0800d638   Number         0  anon$$obj.o(Region$$Table)
     key0_level                               0x20000004   Data           4  chassis_debug.o(.data)
     chassis_task_count                       0x20000008   Data           4  chassis_debug.o(.data)
     chassis_task_tick                        0x2000000c   Data           4  chassis_debug.o(.data)
@@ -5133,9 +5137,9 @@ Memory Map of the image
 
   Image Entry point : 0x08000131
 
-  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x0000d904, Max: 0x00040000, ABSOLUTE, COMPRESSED[0x0000d67c])
+  Load Region LR_IROM1 (Base: 0x08000000, Size: 0x0000d94c, Max: 0x00040000, ABSOLUTE, COMPRESSED[0x0000d6c4])
 
-    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x0000d5f0, Max: 0x00040000, ABSOLUTE)
+    Execution Region ER_IROM1 (Exec base: 0x08000000, Load base: 0x08000000, Size: 0x0000d638, Max: 0x00040000, ABSOLUTE)
 
     Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
 
@@ -5579,108 +5583,108 @@ Memory Map of the image
     0x0800b540   0x0800b540   0x000001ec   Code   RO         1176    i.start_path        route.o
     0x0800b72c   0x0800b72c   0x00000018   Code   RO          409    i.start_plan        arm_work.o
     0x0800b744   0x0800b744   0x00000028   Code   RO         1516    i.start_rx          route_uart.o
-    0x0800b76c   0x0800b76c   0x000000a4   Code   RO          410    i.start_transfer_axes  arm_work.o
-    0x0800b810   0x0800b810   0x00000018   Code   RO          411    i.state             arm_work.o
-    0x0800b828   0x0800b828   0x00000058   Code   RO          981    i.stop_wheels       chassis_heading.o
-    0x0800b880   0x0800b880   0x00000020   Code   RO          412    i.transport_plan    arm_work.o
-    0x0800b8a0   0x0800b8a0   0x00000014   Code   RO          413    i.tray_begin        arm_work.o
-    0x0800b8b4   0x0800b8b4   0x00000064   Code   RO          414    i.tray_home         arm_work.o
-    0x0800b918   0x0800b918   0x0000001c   Code   RO          415    i.tray_index_matches  arm_work.o
-    0x0800b934   0x0800b934   0x00000028   Code   RO          416    i.tray_load_reach_ok  arm_work.o
-    0x0800b95c   0x0800b95c   0x00000018   Code   RO          417    i.tray_load_reach_target  arm_work.o
-    0x0800b974   0x0800b974   0x0000000c   Code   RO          418    i.tray_load_yaw_target  arm_work.o
-    0x0800b980   0x0800b980   0x00000028   Code   RO          419    i.tray_loading_work  arm_work.o
-    0x0800b9a8   0x0800b9a8   0x00000024   Code   RO          420    i.tray_move_axis    arm_work.o
-    0x0800b9cc   0x0800b9cc   0x00000074   Code   RO          421    i.tray_park         arm_work.o
-    0x0800ba40   0x0800ba40   0x0000009c   Code   RO          422    i.tray_pick_origin  arm_work.o
-    0x0800badc   0x0800badc   0x00000034   Code   RO          423    i.tray_pick_turn_ok  arm_work.o
-    0x0800bb10   0x0800bb10   0x00000014   Code   RO          424    i.tray_pick_yaw_target  arm_work.o
-    0x0800bb24   0x0800bb24   0x0000003e   Code   RO          425    i.tray_pose_ok      arm_work.o
-    0x0800bb62   0x0800bb62   0x00000002   PAD
-    0x0800bb64   0x0800bb64   0x00000054   Code   RO          426    i.tray_preindex_next  arm_work.o
-    0x0800bbb8   0x0800bbb8   0x00000018   Code   RO          427    i.tray_prepare_turn  arm_work.o
-    0x0800bbd0   0x0800bbd0   0x00000044   Code   RO          428    i.tray_return_yaw_ok  arm_work.o
-    0x0800bc14   0x0800bc14   0x00000068   Code   RO          429    i.tray_set_index    arm_work.o
-    0x0800bc7c   0x0800bc7c   0x00000018   Code   RO          430    i.tray_slot_at_tail  arm_work.o
-    0x0800bc94   0x0800bc94   0x0000008c   Code   RO          431    i.tray_start_turn_servos  arm_work.o
-    0x0800bd20   0x0800bd20   0x00000348   Code   RO          432    i.tray_task         arm_work.o
-    0x0800c068   0x0800c068   0x00000034   Code   RO          433    i.tray_transfer_clear_now  arm_work.o
-    0x0800c09c   0x0800c09c   0x00000030   Code   RO          434    i.tray_transfer_height_ok  arm_work.o
-    0x0800c0cc   0x0800c0cc   0x0000009c   Code   RO          435    i.tray_transfer_plan  arm_work.o
-    0x0800c168   0x0800c168   0x00000014   Code   RO          436    i.tray_wait         arm_work.o
-    0x0800c17c   0x0800c17c   0x0000000a   Code   RO          437    i.u16               arm_work.o
-    0x0800c186   0x0800c186   0x0000000a   Code   RO         1177    i.u16               route.o
-    0x0800c190   0x0800c190   0x00000016   Code   RO          438    i.u32               arm_work.o
-    0x0800c1a6   0x0800c1a6   0x00000016   Code   RO         1178    i.u32               route.o
-    0x0800c1bc   0x0800c1bc   0x00000060   Code   RO         1179    i.update_leg_pose   route.o
-    0x0800c21c   0x0800c21c   0x00000026   Code   RO         6290    i.uxListRemove      list.o
-    0x0800c242   0x0800c242   0x00000002   PAD
-    0x0800c244   0x0800c244   0x00000014   Code   RO         1710    i.vApplicationGetIdleTaskMemory  freertos.o
-    0x0800c258   0x0800c258   0x00000016   Code   RO         6291    i.vListInitialise   list.o
-    0x0800c26e   0x0800c26e   0x00000006   Code   RO         6292    i.vListInitialiseItem  list.o
-    0x0800c274   0x0800c274   0x00000030   Code   RO         6293    i.vListInsert       list.o
-    0x0800c2a4   0x0800c2a4   0x00000018   Code   RO         6294    i.vListInsertEnd    list.o
-    0x0800c2bc   0x0800c2bc   0x00000040   Code   RO         7432    i.vPortEnterCritical  port.o
-    0x0800c2fc   0x0800c2fc   0x0000002c   Code   RO         7433    i.vPortExitCritical  port.o
-    0x0800c328   0x0800c328   0x00000064   Code   RO         7363    i.vPortFree         heap_4.o
-    0x0800c38c   0x0800c38c   0x00000024   Code   RO         7434    i.vPortSetupTimerInterrupt  port.o
-    0x0800c3b0   0x0800c3b0   0x00000050   Code   RO         6680    i.vTaskDelay        tasks.o
-    0x0800c400   0x0800c400   0x00000088   Code   RO         6693    i.vTaskStartScheduler  tasks.o
-    0x0800c488   0x0800c488   0x00000010   Code   RO         6695    i.vTaskSuspendAll   tasks.o
-    0x0800c498   0x0800c498   0x00000060   Code   RO         6696    i.vTaskSwitchContext  tasks.o
-    0x0800c4f8   0x0800c4f8   0x00000158   Code   RO          982    i.valid_config      chassis_heading.o
-    0x0800c650   0x0800c650   0x00000204   Code   RO         1180    i.vision_message    route.o
-    0x0800c854   0x0800c854   0x0000000e   Code   RO          439    i.work_known        arm_work.o
-    0x0800c862   0x0800c862   0x00000002   PAD
-    0x0800c864   0x0800c864   0x00000058   Code   RO         1181    i.work_yaw          route.o
-    0x0800c8bc   0x0800c8bc   0x00000030   Code   RO          983    i.wrap              chassis_heading.o
-    0x0800c8ec   0x0800c8ec   0x00000030   Code   RO         1182    i.wrap              route.o
-    0x0800c91c   0x0800c91c   0x00000030   Code   RO         5909    i.wrap_angle        imu.o
-    0x0800c94c   0x0800c94c   0x000000a8   Code   RO         7436    i.xPortStartScheduler  port.o
-    0x0800c9f4   0x0800c9f4   0x00000064   Code   RO         6699    i.xTaskCreate       tasks.o
-    0x0800ca58   0x0800ca58   0x0000005c   Code   RO         6700    i.xTaskCreateStatic  tasks.o
-    0x0800cab4   0x0800cab4   0x000000d0   Code   RO         6707    i.xTaskIncrementTick  tasks.o
-    0x0800cb84   0x0800cb84   0x000000cc   Code   RO         6713    i.xTaskResumeAll    tasks.o
-    0x0800cc50   0x0800cc50   0x00000018   Code   RO         1183    i.xy_ok             route.o
-    0x0800cc68   0x0800cc68   0x00000030   Code   RO          440    i.yaw_clear_now     arm_work.o
-    0x0800cc98   0x0800cc98   0x0000004c   Code   RO          441    i.zero              arm_work.o
-    0x0800cce4   0x0800cce4   0x000000c4   Code   RO         7522    x$fpl$fadd          fz_ws.l(faddsub_clz.o)
-    0x0800cda8   0x0800cda8   0x0000000c   Code   RO         7561    x$fpl$fcheck1       fz_ws.l(fcheck1.o)
-    0x0800cdb4   0x0800cdb4   0x00000018   Code   RO         7563    x$fpl$fcmpinf       fz_ws.l(fcmpi.o)
-    0x0800cdcc   0x0800cdcc   0x00000184   Code   RO         7529    x$fpl$fdiv          fz_ws.l(fdiv.o)
-    0x0800cf50   0x0800cf50   0x00000036   Code   RO         7532    x$fpl$ffix          fz_ws.l(ffix.o)
-    0x0800cf86   0x0800cf86   0x00000002   PAD
-    0x0800cf88   0x0800cf88   0x0000003e   Code   RO         7536    x$fpl$ffixu         fz_ws.l(ffixu.o)
-    0x0800cfc6   0x0800cfc6   0x00000002   PAD
-    0x0800cfc8   0x0800cfc8   0x00000030   Code   RO         7541    x$fpl$fflt          fz_ws.l(fflt_clz.o)
-    0x0800cff8   0x0800cff8   0x00000060   Code   RO         7546    x$fpl$ffltll        fz_ws.l(ffltll_clz.o)
-    0x0800d058   0x0800d058   0x00000026   Code   RO         7540    x$fpl$ffltu         fz_ws.l(fflt_clz.o)
-    0x0800d07e   0x0800d07e   0x00000002   PAD
-    0x0800d080   0x0800d080   0x00000068   Code   RO         7548    x$fpl$fleqf         fz_ws.l(fleqf.o)
-    0x0800d0e8   0x0800d0e8   0x00000102   Code   RO         7550    x$fpl$fmul          fz_ws.l(fmul.o)
-    0x0800d1ea   0x0800d1ea   0x0000008c   Code   RO         7565    x$fpl$fnaninf       fz_ws.l(fnaninf.o)
-    0x0800d276   0x0800d276   0x0000000a   Code   RO         7567    x$fpl$fretinf       fz_ws.l(fretinf.o)
-    0x0800d280   0x0800d280   0x00000062   Code   RO         7552    x$fpl$frleqf        fz_ws.l(frleqf.o)
-    0x0800d2e2   0x0800d2e2   0x00000014   Code   RO         7523    x$fpl$frsb          fz_ws.l(faddsub_clz.o)
-    0x0800d2f6   0x0800d2f6   0x00000002   PAD
-    0x0800d2f8   0x0800d2f8   0x000000ea   Code   RO         7524    x$fpl$fsub          fz_ws.l(faddsub_clz.o)
-    0x0800d3e2   0x0800d3e2   0x00000064   Code   RO         7589    x$fpl$retnan        fz_ws.l(retnan.o)
-    0x0800d446   0x0800d446   0x0000004c   Code   RO         7554    x$fpl$scalbnf       fz_ws.l(scalbnf.o)
-    0x0800d492   0x0800d492   0x00000030   Code   RO         7603    x$fpl$trapveneer    fz_ws.l(trapv.o)
-    0x0800d4c2   0x0800d4c2   0x00000000   Code   RO         7569    x$fpl$usenofp       fz_ws.l(usenofp.o)
-    0x0800d4c2   0x0800d4c2   0x00000002   PAD
-    0x0800d4c4   0x0800d4c4   0x0000003c   Data   RO          443    .constdata          arm_work.o
-    0x0800d500   0x0800d500   0x00000004   Data   RO         1185    .constdata          route.o
-    0x0800d504   0x0800d504   0x00000070   Data   RO         1712    .constdata          freertos.o
-    0x0800d574   0x0800d574   0x00000012   Data   RO         3674    .constdata          stm32f1xx_hal_rcc.o
-    0x0800d586   0x0800d586   0x00000010   Data   RO         5340    .constdata          system_stm32f1xx.o
-    0x0800d596   0x0800d596   0x00000008   Data   RO         5341    .constdata          system_stm32f1xx.o
-    0x0800d59e   0x0800d59e   0x00000002   PAD
-    0x0800d5a0   0x0800d5a0   0x00000030   Data   RO         1713    .conststring        freertos.o
-    0x0800d5d0   0x0800d5d0   0x00000020   Data   RO         7738    Region$$Table       anon$$obj.o
+    0x0800b76c   0x0800b76c   0x000000c4   Code   RO          410    i.start_transfer_axes  arm_work.o
+    0x0800b830   0x0800b830   0x00000018   Code   RO          411    i.state             arm_work.o
+    0x0800b848   0x0800b848   0x00000058   Code   RO          981    i.stop_wheels       chassis_heading.o
+    0x0800b8a0   0x0800b8a0   0x00000020   Code   RO          412    i.transport_plan    arm_work.o
+    0x0800b8c0   0x0800b8c0   0x00000014   Code   RO          413    i.tray_begin        arm_work.o
+    0x0800b8d4   0x0800b8d4   0x00000064   Code   RO          414    i.tray_home         arm_work.o
+    0x0800b938   0x0800b938   0x0000001c   Code   RO          415    i.tray_index_matches  arm_work.o
+    0x0800b954   0x0800b954   0x00000028   Code   RO          416    i.tray_load_reach_ok  arm_work.o
+    0x0800b97c   0x0800b97c   0x00000028   Code   RO          417    i.tray_load_reach_target  arm_work.o
+    0x0800b9a4   0x0800b9a4   0x0000000c   Code   RO          418    i.tray_load_yaw_target  arm_work.o
+    0x0800b9b0   0x0800b9b0   0x00000028   Code   RO          419    i.tray_loading_work  arm_work.o
+    0x0800b9d8   0x0800b9d8   0x00000024   Code   RO          420    i.tray_move_axis    arm_work.o
+    0x0800b9fc   0x0800b9fc   0x00000074   Code   RO          421    i.tray_park         arm_work.o
+    0x0800ba70   0x0800ba70   0x0000009c   Code   RO          422    i.tray_pick_origin  arm_work.o
+    0x0800bb0c   0x0800bb0c   0x00000034   Code   RO          423    i.tray_pick_turn_ok  arm_work.o
+    0x0800bb40   0x0800bb40   0x0000002c   Code   RO          424    i.tray_pick_yaw_target  arm_work.o
+    0x0800bb6c   0x0800bb6c   0x0000003e   Code   RO          425    i.tray_pose_ok      arm_work.o
+    0x0800bbaa   0x0800bbaa   0x00000002   PAD
+    0x0800bbac   0x0800bbac   0x00000054   Code   RO          426    i.tray_preindex_next  arm_work.o
+    0x0800bc00   0x0800bc00   0x00000018   Code   RO          427    i.tray_prepare_turn  arm_work.o
+    0x0800bc18   0x0800bc18   0x00000044   Code   RO          428    i.tray_return_yaw_ok  arm_work.o
+    0x0800bc5c   0x0800bc5c   0x00000068   Code   RO          429    i.tray_set_index    arm_work.o
+    0x0800bcc4   0x0800bcc4   0x00000018   Code   RO          430    i.tray_slot_at_tail  arm_work.o
+    0x0800bcdc   0x0800bcdc   0x0000008c   Code   RO          431    i.tray_start_turn_servos  arm_work.o
+    0x0800bd68   0x0800bd68   0x00000348   Code   RO          432    i.tray_task         arm_work.o
+    0x0800c0b0   0x0800c0b0   0x00000034   Code   RO          433    i.tray_transfer_clear_now  arm_work.o
+    0x0800c0e4   0x0800c0e4   0x00000030   Code   RO          434    i.tray_transfer_height_ok  arm_work.o
+    0x0800c114   0x0800c114   0x0000009c   Code   RO          435    i.tray_transfer_plan  arm_work.o
+    0x0800c1b0   0x0800c1b0   0x00000014   Code   RO          436    i.tray_wait         arm_work.o
+    0x0800c1c4   0x0800c1c4   0x0000000a   Code   RO          437    i.u16               arm_work.o
+    0x0800c1ce   0x0800c1ce   0x0000000a   Code   RO         1177    i.u16               route.o
+    0x0800c1d8   0x0800c1d8   0x00000016   Code   RO          438    i.u32               arm_work.o
+    0x0800c1ee   0x0800c1ee   0x00000016   Code   RO         1178    i.u32               route.o
+    0x0800c204   0x0800c204   0x00000060   Code   RO         1179    i.update_leg_pose   route.o
+    0x0800c264   0x0800c264   0x00000026   Code   RO         6290    i.uxListRemove      list.o
+    0x0800c28a   0x0800c28a   0x00000002   PAD
+    0x0800c28c   0x0800c28c   0x00000014   Code   RO         1710    i.vApplicationGetIdleTaskMemory  freertos.o
+    0x0800c2a0   0x0800c2a0   0x00000016   Code   RO         6291    i.vListInitialise   list.o
+    0x0800c2b6   0x0800c2b6   0x00000006   Code   RO         6292    i.vListInitialiseItem  list.o
+    0x0800c2bc   0x0800c2bc   0x00000030   Code   RO         6293    i.vListInsert       list.o
+    0x0800c2ec   0x0800c2ec   0x00000018   Code   RO         6294    i.vListInsertEnd    list.o
+    0x0800c304   0x0800c304   0x00000040   Code   RO         7432    i.vPortEnterCritical  port.o
+    0x0800c344   0x0800c344   0x0000002c   Code   RO         7433    i.vPortExitCritical  port.o
+    0x0800c370   0x0800c370   0x00000064   Code   RO         7363    i.vPortFree         heap_4.o
+    0x0800c3d4   0x0800c3d4   0x00000024   Code   RO         7434    i.vPortSetupTimerInterrupt  port.o
+    0x0800c3f8   0x0800c3f8   0x00000050   Code   RO         6680    i.vTaskDelay        tasks.o
+    0x0800c448   0x0800c448   0x00000088   Code   RO         6693    i.vTaskStartScheduler  tasks.o
+    0x0800c4d0   0x0800c4d0   0x00000010   Code   RO         6695    i.vTaskSuspendAll   tasks.o
+    0x0800c4e0   0x0800c4e0   0x00000060   Code   RO         6696    i.vTaskSwitchContext  tasks.o
+    0x0800c540   0x0800c540   0x00000158   Code   RO          982    i.valid_config      chassis_heading.o
+    0x0800c698   0x0800c698   0x00000204   Code   RO         1180    i.vision_message    route.o
+    0x0800c89c   0x0800c89c   0x0000000e   Code   RO          439    i.work_known        arm_work.o
+    0x0800c8aa   0x0800c8aa   0x00000002   PAD
+    0x0800c8ac   0x0800c8ac   0x00000058   Code   RO         1181    i.work_yaw          route.o
+    0x0800c904   0x0800c904   0x00000030   Code   RO          983    i.wrap              chassis_heading.o
+    0x0800c934   0x0800c934   0x00000030   Code   RO         1182    i.wrap              route.o
+    0x0800c964   0x0800c964   0x00000030   Code   RO         5909    i.wrap_angle        imu.o
+    0x0800c994   0x0800c994   0x000000a8   Code   RO         7436    i.xPortStartScheduler  port.o
+    0x0800ca3c   0x0800ca3c   0x00000064   Code   RO         6699    i.xTaskCreate       tasks.o
+    0x0800caa0   0x0800caa0   0x0000005c   Code   RO         6700    i.xTaskCreateStatic  tasks.o
+    0x0800cafc   0x0800cafc   0x000000d0   Code   RO         6707    i.xTaskIncrementTick  tasks.o
+    0x0800cbcc   0x0800cbcc   0x000000cc   Code   RO         6713    i.xTaskResumeAll    tasks.o
+    0x0800cc98   0x0800cc98   0x00000018   Code   RO         1183    i.xy_ok             route.o
+    0x0800ccb0   0x0800ccb0   0x00000030   Code   RO          440    i.yaw_clear_now     arm_work.o
+    0x0800cce0   0x0800cce0   0x0000004c   Code   RO          441    i.zero              arm_work.o
+    0x0800cd2c   0x0800cd2c   0x000000c4   Code   RO         7522    x$fpl$fadd          fz_ws.l(faddsub_clz.o)
+    0x0800cdf0   0x0800cdf0   0x0000000c   Code   RO         7561    x$fpl$fcheck1       fz_ws.l(fcheck1.o)
+    0x0800cdfc   0x0800cdfc   0x00000018   Code   RO         7563    x$fpl$fcmpinf       fz_ws.l(fcmpi.o)
+    0x0800ce14   0x0800ce14   0x00000184   Code   RO         7529    x$fpl$fdiv          fz_ws.l(fdiv.o)
+    0x0800cf98   0x0800cf98   0x00000036   Code   RO         7532    x$fpl$ffix          fz_ws.l(ffix.o)
+    0x0800cfce   0x0800cfce   0x00000002   PAD
+    0x0800cfd0   0x0800cfd0   0x0000003e   Code   RO         7536    x$fpl$ffixu         fz_ws.l(ffixu.o)
+    0x0800d00e   0x0800d00e   0x00000002   PAD
+    0x0800d010   0x0800d010   0x00000030   Code   RO         7541    x$fpl$fflt          fz_ws.l(fflt_clz.o)
+    0x0800d040   0x0800d040   0x00000060   Code   RO         7546    x$fpl$ffltll        fz_ws.l(ffltll_clz.o)
+    0x0800d0a0   0x0800d0a0   0x00000026   Code   RO         7540    x$fpl$ffltu         fz_ws.l(fflt_clz.o)
+    0x0800d0c6   0x0800d0c6   0x00000002   PAD
+    0x0800d0c8   0x0800d0c8   0x00000068   Code   RO         7548    x$fpl$fleqf         fz_ws.l(fleqf.o)
+    0x0800d130   0x0800d130   0x00000102   Code   RO         7550    x$fpl$fmul          fz_ws.l(fmul.o)
+    0x0800d232   0x0800d232   0x0000008c   Code   RO         7565    x$fpl$fnaninf       fz_ws.l(fnaninf.o)
+    0x0800d2be   0x0800d2be   0x0000000a   Code   RO         7567    x$fpl$fretinf       fz_ws.l(fretinf.o)
+    0x0800d2c8   0x0800d2c8   0x00000062   Code   RO         7552    x$fpl$frleqf        fz_ws.l(frleqf.o)
+    0x0800d32a   0x0800d32a   0x00000014   Code   RO         7523    x$fpl$frsb          fz_ws.l(faddsub_clz.o)
+    0x0800d33e   0x0800d33e   0x00000002   PAD
+    0x0800d340   0x0800d340   0x000000ea   Code   RO         7524    x$fpl$fsub          fz_ws.l(faddsub_clz.o)
+    0x0800d42a   0x0800d42a   0x00000064   Code   RO         7589    x$fpl$retnan        fz_ws.l(retnan.o)
+    0x0800d48e   0x0800d48e   0x0000004c   Code   RO         7554    x$fpl$scalbnf       fz_ws.l(scalbnf.o)
+    0x0800d4da   0x0800d4da   0x00000030   Code   RO         7603    x$fpl$trapveneer    fz_ws.l(trapv.o)
+    0x0800d50a   0x0800d50a   0x00000000   Code   RO         7569    x$fpl$usenofp       fz_ws.l(usenofp.o)
+    0x0800d50a   0x0800d50a   0x00000002   PAD
+    0x0800d50c   0x0800d50c   0x0000003c   Data   RO          443    .constdata          arm_work.o
+    0x0800d548   0x0800d548   0x00000004   Data   RO         1185    .constdata          route.o
+    0x0800d54c   0x0800d54c   0x00000070   Data   RO         1712    .constdata          freertos.o
+    0x0800d5bc   0x0800d5bc   0x00000012   Data   RO         3674    .constdata          stm32f1xx_hal_rcc.o
+    0x0800d5ce   0x0800d5ce   0x00000010   Data   RO         5340    .constdata          system_stm32f1xx.o
+    0x0800d5de   0x0800d5de   0x00000008   Data   RO         5341    .constdata          system_stm32f1xx.o
+    0x0800d5e6   0x0800d5e6   0x00000002   PAD
+    0x0800d5e8   0x0800d5e8   0x00000030   Data   RO         1713    .conststring        freertos.o
+    0x0800d618   0x0800d618   0x00000020   Data   RO         7738    Region$$Table       anon$$obj.o
 
 
-    Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x0800d5f0, Size: 0x00009920, Max: 0x0000c000, ABSOLUTE, COMPRESSED[0x0000008c])
+    Execution Region RW_IRAM1 (Exec base: 0x20000000, Load base: 0x0800d638, Size: 0x00009920, Max: 0x0000c000, ABSOLUTE, COMPRESSED[0x0000008c])
 
     Exec Addr    Load Addr    Size         Type   Attr      Idx    E Section Name        Object
 
@@ -5735,7 +5739,7 @@ Image component sizes
       Code (inc. data)   RO Data    RW Data    ZI Data      Debug   Object Name
 
       4498        150          0         60       1092      23767   arm_can.o
-      9016        668         60         68        188      55982   arm_work.o
+      9088        688         60         68        188      56066   arm_work.o
       1016         42          0          8        480       5266   can.o
        536         36          0         84          0     509729   chassis_debug.o
       5166        326          0        148        356      22783   chassis_heading.o
@@ -5777,7 +5781,7 @@ Image component sizes
       1148         94          0          0        632       6579   usart.o
 
     ----------------------------------------------------------------------
-     51182       3200        604        788      38316     964221   Object Totals
+     51254       3220        604        788      38316     964305   Object Totals
          0          0         32          0          0          0   (incl. Generated)
         70          0          2          3          2          0   (incl. Padding)
 
@@ -5849,15 +5853,15 @@ Image component sizes
 
       Code (inc. data)   RO Data    RW Data    ZI Data      Debug   
 
-     54164       3324        604        788      38412     944345   Grand Totals
-     54164       3324        604        140      38412     944345   ELF Image Totals (compressed)
-     54164       3324        604        140          0          0   ROM Totals
+     54236       3344        604        788      38412     944429   Grand Totals
+     54236       3344        604        140      38412     944429   ELF Image Totals (compressed)
+     54236       3344        604        140          0          0   ROM Totals
 
 ==============================================================================
 
-    Total RO  Size (Code + RO Data)                54768 (  53.48kB)
+    Total RO  Size (Code + RO Data)                54840 (  53.55kB)
     Total RW  Size (RW Data + ZI Data)             39200 (  38.28kB)
-    Total ROM Size (Code + RO Data + RW Data)      54908 (  53.62kB)
+    Total ROM Size (Code + RO Data + RW Data)      54980 (  53.69kB)
 
 ==============================================================================
 

@@ -16,7 +16,7 @@
 #define FINE_XY_AXIS 4U
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
-    0.20f, 1.5f, 0.05f, 12.0f, 60.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
+    0.20f, 1.5f, 0.05f, 12.0f, 75.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
 };
 volatile ChassisHeading_t chassis_heading;
 volatile ChassisHeadingFaultSnapshot_t chassis_heading_fault_snapshot;

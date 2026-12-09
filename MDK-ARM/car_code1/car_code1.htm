@@ -3,7 +3,7 @@
 <title>Static Call Graph - [car_code1\car_code1.axf]</title></head>
 <body><HR>
 <H1>Static Call Graph for image car_code1\car_code1.axf</H1><HR>
-<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060960: Last Updated: Tue Dec 08 22:31:04 2026
+<BR><P>#&#060CALLGRAPH&#062# ARM Linker, 5060960: Last Updated: Wed Dec 09 20:33:02 2026
 <BR><P>
 <H3>Maximum Stack Usage =        656 bytes + Unknown(Functions without stacksize, Cycles, Untraceable Function Pointers)</H3><H3>
 Call chain for Maximum Stack Depth:</H3>
@@ -3401,6 +3401,7 @@ Local Symbols
 <LI><a href="#[1eb]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_park
 <LI><a href="#[167]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_loading_work
 <LI><a href="#[16e]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_load_yaw_target
+<LI><a href="#[16d]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_load_reach_target
 <LI><a href="#[1e5]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_home
 <LI><a href="#[173]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;lift_after_grip
 <LI><a href="#[163]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Route_OnAuxCommand
@@ -3459,7 +3460,7 @@ Local Symbols
 <LI><a href="#[163]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;Route_OnAuxCommand
 </UL>
 
-<P><STRONG><a name="[93]"></a>start_transfer_axes</STRONG> (Thumb, 156 bytes, Stack size 32 bytes, arm_work.o(i.start_transfer_axes))
+<P><STRONG><a name="[93]"></a>start_transfer_axes</STRONG> (Thumb, 178 bytes, Stack size 32 bytes, arm_work.o(i.start_transfer_axes))
 <BR><BR>[Stack]<UL><LI>Max Depth = 212<LI>Call Chain = start_transfer_axes &rArr; fail &rArr; Route_CompleteWork &rArr; route_fail &rArr; Chassis_Stop &rArr; Chassis_HeadingStop &rArr; stop_wheels &rArr; Emm_V5_Stop_Now &rArr; can_SendCmd &rArr; HAL_CAN_AddTxMessage
 </UL>
 <BR>[Calls]<UL><LI><a href="#[1e2]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_transfer_height_ok
@@ -3541,10 +3542,11 @@ Local Symbols
 <LI><a href="#[98]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_return_yaw_ok
 </UL>
 
-<P><STRONG><a name="[16d]"></a>tray_load_reach_target</STRONG> (Thumb, 16 bytes, Stack size 8 bytes, arm_work.o(i.tray_load_reach_target))
+<P><STRONG><a name="[16d]"></a>tray_load_reach_target</STRONG> (Thumb, 26 bytes, Stack size 8 bytes, arm_work.o(i.tray_load_reach_target))
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = tray_load_reach_target
 </UL>
-<BR>[Calls]<UL><LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;material_work
+<BR>[Calls]<UL><LI><a href="#[16a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;processing_work
+<LI><a href="#[9b]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;material_work
 </UL>
 <BR>[Called By]<UL><LI><a href="#[90]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_task
 <LI><a href="#[1e9]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;tray_load_reach_ok
@@ -3613,7 +3615,7 @@ Local Symbols
 <BR>[Called By]<UL><LI><a href="#[83]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;ArmWork_Task
 </UL>
 
-<P><STRONG><a name="[99]"></a>tray_pick_yaw_target</STRONG> (Thumb, 20 bytes, Stack size 8 bytes, arm_work.o(i.tray_pick_yaw_target))
+<P><STRONG><a name="[99]"></a>tray_pick_yaw_target</STRONG> (Thumb, 40 bytes, Stack size 8 bytes, arm_work.o(i.tray_pick_yaw_target))
 <BR><BR>[Stack]<UL><LI>Max Depth = 8<LI>Call Chain = tray_pick_yaw_target
 </UL>
 <BR>[Calls]<UL><LI><a href="#[16a]">&gt;&gt;</a>&nbsp;&nbsp;&nbsp;processing_work

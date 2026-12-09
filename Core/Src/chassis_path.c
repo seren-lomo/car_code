@@ -5,7 +5,7 @@ static PathNode nodes[CHASSIS_PATH_MAX_NODES];
 static uint16_t count, index;
 static float vf, vl, kp, acceleration, pass_radius, corner_rpm, stop_radius;
 static float mm_per_rpm, forward_scale, left_scale;
-volatile ChassisPathConfig_t chassis_path_config = {3.0f, 3.5f};
+volatile ChassisPathConfig_t chassis_path_config = {3.0f, 5.0f};
 volatile ChassisPathStatus_t chassis_path;
 
 static float af(float x) { return x < 0 ? -x : x; }

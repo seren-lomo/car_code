@@ -43,7 +43,7 @@
  */
 #define ARM_PULSES_PER_REV       3200U /* 200 steps * MStep 16 */
 #define ARM_Z_RPM                180U
-#define ARM_YAW_RPM              40U
+#define ARM_YAW_RPM              55U
 #define ARM_REACH_RPM            85U
 #define ARM_ACCELERATION         200U
 #define ARM_TOLERANCE_CDEG       50U
@@ -110,12 +110,18 @@
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
 #define ARM_CLAW_RELEASE_MS      200U
 #define ARM_TRAY_UNLOAD_RELEASE_MS 500U
-#define ARM_TRAY_REACH_CDEG      (-36604L) /* 110 mm back at 113.1 mm per turn *///粗加工暂存抓取 转yaw后退的距离
+#define ARM_TRAY_REACH_CDEG      (-36604L) /* tray pickup: about 115 mm back at 113.1 mm per turn *///粗加工暂存抓取 转yaw后退的距离
+#ifndef ARM_PROCESSING_TRAY_LOAD_REACH_CDEG
+#define ARM_PROCESSING_TRAY_LOAD_REACH_CDEG (-30239L) /* processing work area to tray: 95 mm back *///粗加工区抓完放回舵盘后退的距离95mm
+#endif 
 #define ARM_MATERIAL_TRAY_LOAD_REACH_CDEG (-27055L) /* 20 mm less retraction than -33421 cdeg 原料区机械臂后退*/
 #define ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG 90U
-#define ARM_TRAY_YAW_CDEG        43800L /* material and storage, motor cdeg 原料去yaw*/
+#define ARM_TRAY_YAW_CDEG        43800L /* material loading, motor cdeg 原料去yaw*/
+#ifndef ARM_STORAGE_TRAY_PICK_YAW_CDEG
+#define ARM_STORAGE_TRAY_PICK_YAW_CDEG 42450L /* storage 暂存区抓取yawpickup: 141.5 degrees at 3:1 */
+#endif
 #ifndef ARM_PROCESSING_TRAY_YAW_CDEG
-#define ARM_PROCESSING_TRAY_YAW_CDEG 42600L /* processing, motor cdeg 粗加工区yaw抓取 实际角度*300*/
+#define ARM_PROCESSING_TRAY_YAW_CDEG 42450L /* processing, motor cdeg 粗加工区yaw抓取 实际角度*300*/
 #endif
 #ifndef ARM_PROCESSING_TRAY_LOAD_YAW_CDEG
 #define ARM_PROCESSING_TRAY_LOAD_YAW_CDEG 43800L /* work area to tray: +146 degrees at 3:1  146粗加工yaw放置 */
@@ -127,9 +133,12 @@
 /* Only the fixed tray approach uses this extended positive yaw range. */
 #define ARM_YAW_TRAVEL_MAX_CDEG  49000L
 #if ARM_TRAY_YAW_CDEG <= 0 || ARM_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
+    ARM_STORAGE_TRAY_PICK_YAW_CDEG <= 0 || ARM_STORAGE_TRAY_PICK_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_PROCESSING_TRAY_YAW_CDEG <= 0 || ARM_PROCESSING_TRAY_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_PROCESSING_TRAY_LOAD_YAW_CDEG <= 0 || ARM_PROCESSING_TRAY_LOAD_YAW_CDEG > ARM_YAW_TRAVEL_MAX_CDEG || \
     ARM_TRAY_REACH_CDEG < ARM_REACH_MIN_CDEG || ARM_TRAY_REACH_CDEG > ARM_REACH_MAX_CDEG || \
+    ARM_PROCESSING_TRAY_LOAD_REACH_CDEG < ARM_REACH_MIN_CDEG || \
+    ARM_PROCESSING_TRAY_LOAD_REACH_CDEG > ARM_REACH_MAX_CDEG || \
     ARM_MATERIAL_TRAY_LOAD_REACH_CDEG < ARM_REACH_MIN_CDEG || \
     ARM_MATERIAL_TRAY_LOAD_REACH_CDEG > ARM_REACH_MAX_CDEG || \
     ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG == 0U || ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG > 1000U || \

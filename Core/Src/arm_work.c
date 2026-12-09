@@ -96,6 +96,8 @@ static uint8_t processing_work(void)
 }
 static int32_t tray_pick_yaw_target(void)
 {
+    if(arm_work_status.work_id==ROUTE_WORK_STORAGE_1 || arm_work_status.work_id==ROUTE_WORK_STORAGE_2)
+        return ARM_STORAGE_TRAY_PICK_YAW_CDEG;
     return processing_work() ? ARM_PROCESSING_TRAY_YAW_CDEG : ARM_TRAY_YAW_CDEG;
 }
 static int32_t tray_load_yaw_target(void)
@@ -455,6 +457,7 @@ static uint8_t tray_slot_at_tail(void)
 }
 static int32_t tray_load_reach_target(void)
 {
+    if(processing_work()) return ARM_PROCESSING_TRAY_LOAD_REACH_CDEG;
     return material_work() ? ARM_MATERIAL_TRAY_LOAD_REACH_CDEG : ARM_TRAY_REACH_CDEG;
 }
 static uint8_t tray_load_reach_ok(void)
@@ -1183,7 +1186,10 @@ static uint8_t start_transfer_axes(const ArmPlanStep_t *step)
 {
     uint8_t axis;
     uint8_t allowed=AXIS_BIT(ARM_Z);
-    if(tray_transfer_height_ok()) allowed|=AXIS_BIT(ARM_REACH);
+    /* Retract with the lift after a processing pickup. Extension still waits for clearance. */
+    if(tray_transfer_height_ok() || (tray_actions==tray_processing_load_actions &&
+       step->target[ARM_REACH]<=arm_motor_status[ARM_REACH].position_cdeg))
+        allowed|=AXIS_BIT(ARM_REACH);
     if(tray_transfer_clear_now()) allowed|=AXIS_BIT(ARM_YAW);
     for(axis=0U;axis<ARM_AXIS_COUNT;axis++) {
         const uint8_t bit=AXIS_BIT(axis);

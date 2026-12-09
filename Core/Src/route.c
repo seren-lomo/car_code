@@ -18,7 +18,7 @@
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
 #define ROUTE_MOVE_RPM 160U
-#define ROUTE_TURN_RPM 40U
+#define ROUTE_TURN_RPM 55U
 #if ROUTE_MOVE_RPM == 0U || ROUTE_MOVE_RPM > CHASSIS_MAX_RPM || \
     ROUTE_TURN_RPM == 0U || ROUTE_TURN_RPM > CHASSIS_MAX_RPM
 #error Route_RPM_outside_chassis_limits
