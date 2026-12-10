@@ -47,7 +47,7 @@
 #define ARM_REACH_RPM            85U
 #define ARM_ACCELERATION         200U
 #define ARM_TOLERANCE_CDEG       50U
-#define ARM_Z_MIN_CDEG          (-135000L) /* 145 mm * 900 cdeg/mm---150限位 */
+#define ARM_Z_MIN_CDEG          (-136800L) /* 145 mm * 900 cdeg/mm---150限位 */
 #define ARM_Z_MAX_CDEG           0L /* normal command limit at the recorded origin */
 #define ARM_YAW_MIN_CDEG        (-27000L)//30度行程，90度为27000
 #define ARM_YAW_MAX_CDEG         27000L /* normal work yaw: +90 degrees at 3:1 */
@@ -62,9 +62,10 @@
 
 /* Claw PWM on TIM3_CH1 (PA6) and TIM3_CH3 (PB0). */
 #define ARM_CLAW_OPEN_COMPARE    50U
+#define ARM_TRAY_CLAW_RELEASE_COMPARE 110U
 #define ARM_TRAY_CLAW_OPEN_COMPARE 148U//舵机少转
 #define ARM_CLAW_CLOSED_COMPARE  170U
-#define ARM_CLAW_CLOSE_MS        500U
+#define ARM_CLAW_CLOSE_MS        350U
 
 /* Origin is fully UP and fully FORWARD. Reach=0 is NOT retracted.
  * Yaw clearance: reach Z=0 and retract to 60 mm before yaw.
@@ -108,8 +109,8 @@
 #define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-14L) /* 第二盘补偿signed adjustment to the second pickup only */
 #define ARM_TRAY_TRANSFER_MIN_Z_CDEG (-9000L) /* carrying sweep starts within 10 mm of the upper origin */
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
-#define ARM_CLAW_RELEASE_MS      200U
-#define ARM_TRAY_UNLOAD_RELEASE_MS 500U
+#define ARM_CLAW_RELEASE_MS      150U
+#define ARM_TRAY_UNLOAD_RELEASE_MS 300U
 #define ARM_TRAY_REACH_CDEG      (-36604L) /* tray pickup: about 115 mm back at 113.1 mm per turn *///粗加工暂存抓取 转yaw后退的距离
 #ifndef ARM_PROCESSING_TRAY_LOAD_REACH_CDEG
 #define ARM_PROCESSING_TRAY_LOAD_REACH_CDEG (-30239L) /* processing work area to tray: 95 mm back *///粗加工区抓完放回舵盘后退的距离95mm

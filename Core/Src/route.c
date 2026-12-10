@@ -18,7 +18,7 @@
 #define TYPE_VISION 0x30U//接收视觉模块识别到的目标偏移量数据。
 #define AREA_RETRY_MS 500U
 #define ROUTE_MOVE_RPM 160U
-#define ROUTE_TURN_RPM 55U
+#define ROUTE_TURN_RPM 65U
 #if ROUTE_MOVE_RPM == 0U || ROUTE_MOVE_RPM > CHASSIS_MAX_RPM || \
     ROUTE_TURN_RPM == 0U || ROUTE_TURN_RPM > CHASSIS_MAX_RPM
 #error Route_RPM_outside_chassis_limits
@@ -341,15 +341,30 @@ RouteResult_t Route_Start(uint32_t route_id)
 #endif
 }
 
+uint8_t Route_CanReturnWhileParking(void)
+{
+    RoutePoint_t point;
+    uint16_t i=(uint16_t)(route_status.point_index+1U);
+    if(route_status.state!=ROUTE_WAIT_WORK || i>=route_status.point_count) return 0U;
+    for(;i<route_status.point_count;i++) {
+        point_at(i,&point);
+        if((point.flags & ROUTE_POINT_WORK) && point.work_id!=ROUTE_WORK_HOME) return 0U;
+    }
+    return 1U;
+}
+static void finish_route(void)
+{
+    if(Route_AuxIsBusy()) return;
+    route_status.state=ROUTE_DONE; route_status.completed_routes++; event(5U);
+}
 static void next_point(void)
 {
     fine_tune.accepted=0U;
     if(stop_goal.valid && stop_goal.point_index==route_status.point_index) stop_goal.valid=0U;
     route_status.completed_points++; event(8U);
     route_status.point_index++; route_status.work_id=0U; route_status.phase=0U;
-    if(route_status.point_index==route_status.point_count) {
-        route_status.state=ROUTE_DONE; route_status.completed_routes++; event(5U);
-    } else route_status.state=ROUTE_RUNNING;
+    route_status.state=ROUTE_RUNNING;
+    if(route_status.point_index==route_status.point_count) finish_route();
 }
 RouteResult_t Route_CompleteWork(uint32_t id, uint16_t index, uint8_t success)
 {
@@ -642,6 +657,7 @@ static void execute(void)//
     ChassisResult_t result;
     uint8_t have_stop_goal;
     if(!Route_IsActive()) return;
+    if(route_status.point_index==route_status.point_count) { finish_route(); return; }
     if(route_status.state==ROUTE_WAIT_WORK) {
         if(active_config.work_timeout_ms!=0U &&
            (uint32_t)(HAL_GetTick()-work_started)>=active_config.work_timeout_ms) route_fail(ROUTE_WORK_TIMEOUT);
@@ -694,6 +710,7 @@ static void execute(void)//
             if(result!=CHASSIS_OK) route_fail(ROUTE_START_FAILED);
             return;
         }
+        if(goal.work_id==ROUTE_WORK_HOME && Route_AuxIsBusy()) return;
         travel_yaw=work_target_yaw;
         route_status.work_id=goal.work_id; route_status.phase=4U;
         route_status.state=ROUTE_WAIT_WORK; work_started=HAL_GetTick();
@@ -709,6 +726,7 @@ static void execute(void)//
         route_status.phase=1U; result=Chassis_TurnRelative(yaw_error,goal.turn_rpm);
     } else {
         if(dx*dx+dy*dy<=active_config.position_tolerance_mm*active_config.position_tolerance_mm) {
+            if(goal.work_id==ROUTE_WORK_HOME && Route_AuxIsBusy()) return;
             event(3U);
             if((goal.flags&ROUTE_POINT_WORK)!=0U) {
                 route_status.work_id=goal.work_id; route_status.phase=4U;

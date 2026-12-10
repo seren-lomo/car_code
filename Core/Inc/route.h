@@ -104,6 +104,7 @@ void Route_Stop(void); /* Cancel the entire route; no automatic resume. */
 void Route_SetMotionInhibit(uint8_t inhibit); /* RobotTask: held KEY0 blocks START. */
 RouteResult_t Route_Start(uint32_t route_id);
 RouteResult_t Route_CompleteWork(uint32_t route_id, uint16_t point_index, uint8_t success);
+uint8_t Route_CanReturnWhileParking(void); /* Only travel/home points may follow. */
 
 /* ISR producer (or serialized test input) -> RobotTask consumer. */
 void Route_ReceiveBytes(const uint8_t *data, uint16_t count);

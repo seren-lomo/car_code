@@ -251,7 +251,8 @@ __declspec(dllexport) int run_case(int test)
         CHECK(af(chassis_heading.traveled_mm-mm)<=3.1f,13);
         CHECK(af(chassis_heading.yaw_error_deg)<=1.01f,14);
         CHECK(peak_error>=3.0f && max_command<=50U && !invalid_batches,15);
-        CHECK(!position_commands && syncs>20 && chassis_heading.settled_ms>=250,16);
+        CHECK(!position_commands && syncs>20 &&
+              chassis_heading.settled_ms>=120 && chassis_heading.settled_ms<250,16);
     } else if(test==5) {
         chassis_config.forward_correction=1.1f;
         CHECK(Chassis_MoveForwardHold(100,20)==0,51); finish(20000);
@@ -508,7 +509,8 @@ __declspec(dllexport) int run_case(int test)
             if(test==47) {
                 finish(3000);
                 CHECK(chassis_motion.state==CHASSIS_DONE && chassis_motion.fault==0,478);
-                CHECK(chassis_heading.settled_ms>=250 && chassis_path.remaining_mm<=3,479);
+                CHECK(chassis_heading.settled_ms>=120 && chassis_heading.settled_ms<250 &&
+                      chassis_path.remaining_mm<=3,479);
             } else {
                 advance(2999,0);
                 CHECK(Chassis_IsBusy(),480);

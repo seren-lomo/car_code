@@ -8,7 +8,8 @@
 #define PERIOD_MS 20U
 #define RESPONSE_MS 60U
 #define PREPARE_MS 2000U
-#define SETTLE_MS 250U
+#define TRAVEL_SETTLE_MS 120U
+#define FINE_TUNE_SETTLE_MS 250U
 #define PATH_FINISH_GRACE_MM 20.0f
 #define PATH_FINISH_GRACE_MS 3000U
 #define STALL_MS 1000U
@@ -16,7 +17,7 @@
 #define FINE_XY_AXIS 4U
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
-    0.20f, 1.5f, 0.05f, 12.0f, 75.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
+    0.45f, 1.5f, 0.05f, 12.0f, 80.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
 };
 volatile ChassisHeading_t chassis_heading;
 volatile ChassisHeadingFaultSnapshot_t chassis_heading_fault_snapshot;
@@ -445,7 +446,7 @@ static uint8_t compute(uint32_t now)
         absf(translation) < 0.5f && absf(rotation) < 0.5f && stopped) {
         if (!settling) { settling = 1U; settle_tick = now; }
         chassis_heading.settled_ms = now - settle_tick;
-        if (chassis_heading.settled_ms >= SETTLE_MS) {
+        if (chassis_heading.settled_ms >= (fine_move ? FINE_TUNE_SETTLE_MS : TRAVEL_SETTLE_MS)) {
             stop_wheels();
             chassis_heading.phase = 3U;
             chassis_motion.state = CHASSIS_DONE;

@@ -36,6 +36,8 @@
 | 7 `TRAY_PLACE` | 目标槽号 1～3 | 三个绝对松爪坐标 | 0 |
 | 8 `TRAY_RELOAD_PICK` | 粗加工取回的槽号 1～3 | 绝对夹取 Z、0、0 | 最近一次 `ALIGNED` 的 command_id |
 
+字节 13 的 bit7 可选。粗加工 `TRAY_RELOAD_PICK` 置位后，前后字段为回抓时的绝对目标，Yaw 仍由上一条 `ALIGN` 决定。整车 107 最后一件的 `TRAY_PLACE` 置位后，可在抬爪和缩回避让位后发送 `FINISH` 与 `WORK_DONE`。`READY_LEAVE` 状态、无故障时，0x83 的 flags bit6 表示还有后台归位动作，路线返程可与归位重叠。
+
 长度仍为 32 字节。ACK 表示命令已接受。重试使用同一个 command_id 和同一份报文。同一工作区重复占用已放槽位会返回 `CONFLICT`。
 
 ### 0x83 状态扩展

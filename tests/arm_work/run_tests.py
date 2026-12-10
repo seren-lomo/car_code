@@ -98,7 +98,7 @@ def run(case):
 if args.combined:
     cases = [132, 133, 134]
 elif args.tray:
-    cases = list(range(94, 132))
+    cases = list(range(94, 132)) + ([135, 136, 137] if mode == 0 else [137])
 else:
     cases = list(range(1, 43) if mode == 0 else range(50, 60)) + list(range(70, 100)) + list(range(103, 106)) + list(range(108, 124))
 for case in cases:

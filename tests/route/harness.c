@@ -30,7 +30,7 @@ static uint32_t tick, mask, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, t
 static uint8_t *rx_dest, online;
 static uint16_t rx_size;
 static float raw_yaw, average_raw_yaw, amount, xy_left;
-static uint8_t action, fine_tune_result, have_average_raw_yaw;
+static uint8_t action, fine_tune_result, have_average_raw_yaw, aux_busy;
 static uint16_t motion_rpm;
 static uint8_t tx_capture[65536];
 
@@ -88,6 +88,7 @@ ChassisResult_t Chassis_FineTuneXY(float forward, float left, uint16_t rpm)
     return result;
 }
 RouteResult_t Route_CheckFineTune(void) { return (RouteResult_t)fine_tune_result; }
+uint8_t Route_AuxIsBusy(void) { return aux_busy; }
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
 static float trim_reference_yaw;
 RouteResult_t Route_PrepareTrimPose(void) { return ROUTE_OK; }
@@ -109,7 +110,7 @@ EX void test_init(void)
     tick=mask=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
     online=1; raw_yaw=0; action=fine_tune_result=0; amount=0;
     motion_rpm=0;
-    have_average_raw_yaw=0U;
+    have_average_raw_yaw=aux_busy=0U;
     chassis_heading_config.imu_yaw_sign=-1;
     chassis_heading_config.distance_tolerance_mm=3;
     chassis_heading_config.yaw_tolerance_deg=1;
@@ -156,6 +157,7 @@ EX void test_control(uint32_t key, uint32_t value)
     case 8: route_work_heading_config.enabled=(uint8_t)value; break;
     case 9: route_work_heading_config.turn_rpm=(uint16_t)value; break;
     case 10: fine_tune_result=(uint8_t)value; break;
+    case 11: aux_busy=(uint8_t)value; break;
     case 7: rx_fail=value; uart.ErrorCode=8; RouteUART_ErrorCallback(&uart); break;
     }
 }
@@ -184,6 +186,7 @@ EX uint32_t test_get(uint32_t key)
     case 26:return route_keys_debug.key1_press_count;
     case 27:return route_status.phase; case 28:return route_work_heading_active;
     case 31:return motion_rpm;
+    case 32:return Route_CanReturnWhileParking();
 #if CHASSIS_VISUAL_TRIM_TEST_MODE
     case 29:return chassis_trim_status.session_id; case 30:return chassis_trim_status.state;
 #endif
