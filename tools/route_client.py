@@ -137,12 +137,16 @@ def start_area_payload(payload):
 
 def arm_command_payload(route_id, point_index, work_id, command_id, opcode,
                         z_deg=0, yaw_deg=0, reach_deg=0, reference_id=0, destination_slot=0, *,
-                        auto_load=False):
+                        auto_load=False, overlap=False):
     """Absolute motor-shaft angles from the recorded manual pose."""
     slot = integer(destination_slot, 1, 3, 'destination_slot') if opcode in (7, 8) else integer(
         destination_slot, 0, 0, 'destination_slot')
     if not isinstance(auto_load, bool) or (auto_load and opcode != 10):
         raise ValueError('auto_load requires ALIGN_PICK')
+    if not isinstance(overlap, bool) or (overlap and opcode not in (7, 8)):
+        raise ValueError('overlap requires TRAY_PLACE or TRAY_RELOAD_PICK')
+    if opcode in (7, 8) and overlap:
+        slot |= 0x80
     if opcode == 10:
         integer(reference_id, 0, 0, 'reference_id')
         slot = int(auto_load)
@@ -359,11 +363,12 @@ class Client:
 
     def arm_command(self, route_id, point_index, work_id, command_id, opcode,
                     z_deg=0, yaw_deg=0, reach_deg=0, reference_id=0, destination_slot=0, *,
-                    auto_load=False):
+                    auto_load=False, overlap=False):
         """ACK means accepted, not motion complete. Wait for the ARM state too."""
         return self.request(ARM_COMMAND, arm_command_payload(
             route_id, point_index, work_id, command_id, opcode,
-            z_deg, yaw_deg, reach_deg, reference_id, destination_slot, auto_load=auto_load))
+            z_deg, yaw_deg, reach_deg, reference_id, destination_slot,
+            auto_load=auto_load, overlap=overlap))
 
     def arm_zero(self, command_id):
         """Record the manually positioned pose; this is NOT automatic homing."""
@@ -402,17 +407,19 @@ class Client:
         return self.arm_command(route_id, point_index, work_id, command_id, 5)
 
     def arm_tray_place(self, route_id, point_index, work_id, command_id, slot,
-                       z_deg, yaw_deg, reach_deg):
+                       z_deg, yaw_deg, reach_deg, *, overlap=False):
         """Place the oldest tray item at the vision-selected slot and release pose."""
         return self.arm_command(route_id, point_index, work_id, command_id, 7,
-                                z_deg, yaw_deg, reach_deg, destination_slot=slot)
+                                z_deg, yaw_deg, reach_deg, destination_slot=slot, overlap=overlap)
 
     def arm_tray_reload_pick(self, route_id, point_index, work_id, command_id, slot,
-                             pick_z_deg, aligned_command_id):
+                             pick_z_deg, aligned_command_id, *, reach_deg=None):
         """Lower onto a previously placed processing item to load it back onto the tray."""
         return self.arm_command(route_id, point_index, work_id, command_id, 8,
-                                z_deg=pick_z_deg, reference_id=aligned_command_id,
-                                destination_slot=slot)
+                                z_deg=pick_z_deg,
+                                reach_deg=0 if reach_deg is None else reach_deg,
+                                reference_id=aligned_command_id,
+                                destination_slot=slot, overlap=reach_deg is not None)
 
     def arm_status(self):
         generation = self.arm_generation

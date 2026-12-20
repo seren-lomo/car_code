@@ -1,4 +1,4 @@
-"""Exercise the production parser and UART callbacks against a HAL mock."""
+"""Exercise the production parser and UART5 register interrupt against a host mock."""
 import ctypes as C
 from pathlib import Path
 import struct
@@ -12,7 +12,7 @@ class Data(C.Structure):
 class Debug(C.Structure):
     _fields_=[(name,C.c_uint32) for name in
               ('bytes','frames','checksums','overflows','uart_errors','last_error',
-               'rearm_errors','continuity_resets','init_status')]
+               'last_error_tick','max_angle_gap_ms','continuity_resets','init_status')]
 debug=Debug.in_dll(lib,'imu_debug')
 watch=Data.in_dll(lib,'imu_data')
 lib.IMU_GetData.argtypes=[C.POINTER(Data)]
@@ -36,7 +36,7 @@ def reset(): lib.test_reset()
 def process(p): feed(p); lib.IMU_Task(); return data()
 
 reset()
-assert not data().online and debug.init_status==0
+assert not data().online and debug.init_status==0 and lib.test_receiver_enabled()
 # Fragmentation, noise, signed values, scaling, independent optional outputs.
 p=packet(values=(16384,-8192,8192))
 feed(b'noise'+p[:4]); lib.IMU_Task(); assert data().count==0
@@ -72,7 +72,7 @@ near(abs(value.value),180)
 process(packet(values=(0,0,-32586)))
 assert lib.IMU_GetAveragedRawYaw(C.byref(value))
 near(value.value,-179.75)
-lib.test_tick(201)
+lib.test_tick(351)
 assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
 process(packet())
 assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
@@ -87,29 +87,41 @@ assert not lib.IMU_GetAveragedRawYaw(C.byref(value))
 
 # Freshness depends on angles, not gyro/unknown frames; getter checks time itself.
 reset(); process(packet())
-lib.test_tick(201); assert not data().online
+lib.test_tick(350); assert data().online
+lib.test_tick(351); assert not data().online
 d=process(packet(0x52)); assert not d.online
-lib.test_tick(202); d=process(packet(values=(0,0,0)))
-assert d.online and debug.continuity_resets==1
+lib.test_tick(352); d=process(packet(values=(0,0,0)))
+assert d.online and debug.continuity_resets==1 and debug.max_angle_gap_ms==352
 # Backlogged bytes keep their ISR timestamp; unsigned tick wrap is supported.
 reset(); feed(packet()); lib.test_tick(500); lib.IMU_Task(); assert not data().online
 reset(); lib.test_tick(0xfffffff0); process(packet())
 lib.test_tick(0x20); assert data().online
-lib.test_tick(0x100); assert not data().online
-# Queue overflow invalidates old angle and resynchronizes on a subsequent frame.
+lib.test_tick(0x150); assert not data().online
+# Queue overflow discards queued bytes, while the last valid angle still ages out.
 reset(); process(packet()); feed(bytes(600)); lib.IMU_Task()
-assert debug.overflows>0 and not data().online
+assert debug.overflows>0 and data().online
 assert process(packet()).online
-# HAL overrun ends receive; non-blocking noise leaves receive armed.
-for end_rx in (0,1):
-    reset(); process(packet()); lib.test_error(8,end_rx)
+# ORE can arrive with or without RXNE. Test combined FE + ORE as well.
+reset(); lib.test_tick(325)
+feed(packet()+packet()[:5])
+lib.test_error(2,1)
+feed(packet()[6:]+packet(values=(0,0,8192)))
+lib.IMU_Task()
+d=data()
+assert d.count==2 and d.online and debug.uart_errors==1
+near(d.yaw,45)
+
+for error, byte_ready in ((8,0),(8,1),(12,1),(2,1)):
+    reset(); process(packet()); lib.test_tick(25)
+    lib.test_error(error,byte_ready)
+    assert data().online and lib.test_receiver_enabled()
+    lib.IMU_Task()
+    assert debug.last_error==error and debug.last_error_tick==25
+    assert debug.bytes==11+byte_ready and data().count==1
+    d=process(packet(values=(0,0,8192)))
+    assert d.count==2 and debug.uart_errors==1
+    near(d.yaw,45)
+    lib.test_tick(376)
     assert not data().online
-    lib.IMU_Task(); assert not data().online
-    assert process(packet()).online and debug.uart_errors==1
-# A failed rearm is retried by the consumer task without wedging UART5.
-reset(); lib.test_fail_rearm(); feed(b'\x55'); lib.IMU_Task()
-assert debug.rearm_errors==1 and process(packet()).online
-before=(debug.bytes,debug.uart_errors); lib.test_other_uart()
-assert before==(debug.bytes,debug.uart_errors)
 print('PASS: scaling, fragmentation, checksum/resync, yaw wrap/zero, freshness, '
-      'tick wrap, overflow, UART errors, rearm retry, UART isolation')
+      'tick wrap, overflow, UART error recovery and loss of valid angles')

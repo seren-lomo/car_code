@@ -3,6 +3,7 @@
 #define __MAIN_H
 #define __weak __attribute__((weak))
 #include <stdint.h>
+#define __NVIC_PRIO_BITS 4U
 typedef enum {HAL_OK, HAL_ERROR, HAL_BUSY, HAL_TIMEOUT} HAL_StatusTypeDef;
 typedef struct { struct { uint32_t Mode; } Init; uint32_t remaining; } DMA_HandleTypeDef;
 typedef struct { DMA_HandleTypeDef *hdmarx; uint32_t ErrorCode; } UART_HandleTypeDef;
@@ -16,6 +17,9 @@ typedef struct { DMA_HandleTypeDef *hdmarx; uint32_t ErrorCode; } UART_HandleTyp
 uint32_t HAL_GPIO_ReadPin(void *, uint32_t);
 uint32_t HAL_GetTick(void);
 uint32_t __get_PRIMASK(void);
+uint32_t __get_BASEPRI(void);
+void __set_BASEPRI(uint32_t);
+void __set_BASEPRI_MAX(uint32_t);
 void __disable_irq(void);
 void __set_PRIMASK(uint32_t);
 void __DMB(void);

@@ -1,11 +1,15 @@
 #include "chassis_path.h"
 
+#define BRAKE_MARGIN 0.8f
+#define FINAL_APPROACH_MM 12.0f
+#define FINAL_APPROACH_MIN_RPM 2.0f
+
 typedef struct { float f, l, exit_rpm; uint16_t rpm, route_index; } PathNode;
 static PathNode nodes[CHASSIS_PATH_MAX_NODES];
 static uint16_t count, index;
 static float vf, vl, kp, acceleration, pass_radius, corner_rpm, stop_radius;
 static float mm_per_rpm, forward_scale, left_scale;
-volatile ChassisPathConfig_t chassis_path_config = {3.0f, 5.0f};
+volatile ChassisPathConfig_t chassis_path_config = {3.0f, 10.0f};
 volatile ChassisPathStatus_t chassis_path;
 
 static float af(float x) { return x < 0 ? -x : x; }
@@ -36,10 +40,14 @@ uint8_t Chassis_PathAppend(float f, float l, uint16_t rpm, uint16_t route_index)
     count++;
     return 1;
 }
+void Chassis_PathResetVelocity(void)
+{
+    chassis_path.forward_rpm = chassis_path.left_rpm = vf = vl = 0;
+}
 void Chassis_PathCancel(void)
 {
     chassis_path.active = 0;
-    chassis_path.forward_rpm = chassis_path.left_rpm = vf = vl = 0;
+    Chassis_PathResetVelocity();
 }
 static float junction(uint16_t i)
 {
@@ -91,7 +99,7 @@ ChassisResult_t Chassis_PathStart(void)
     for(i = count-1U; i > 0U; i--) {
         travel = length(nodes[i].f-nodes[i-1].f, nodes[i].l-nodes[i-1].l) - 2*pass_radius;
         if(travel < 0) travel = 0;
-        bound = root(nodes[i].exit_rpm*nodes[i].exit_rpm + 2*acceleration*travel/mm_per_rpm);
+        bound = root(nodes[i].exit_rpm*nodes[i].exit_rpm + 2.0f*BRAKE_MARGIN*acceleration*travel/mm_per_rpm);
         nodes[i-1].exit_rpm = minf(nodes[i-1].exit_rpm, bound);
     }
     index = 0; vf = vl = 0;
@@ -125,10 +133,16 @@ uint8_t Chassis_PathCompute(float f, float l, uint32_t dt, float *out_f, float *
     if(exit_speed > 0 && index+1U < count) distance_to_brake -= pass_radius;
     if(distance_to_brake < 0) distance_to_brake = 0;
     limit = minf(nodes[index].rpm, exit_speed + kp*distance_to_brake);
-    limit = minf(limit, root(exit_speed*exit_speed + 2*acceleration*distance_to_brake/mm_per_rpm));
+    limit = minf(limit, root(exit_speed*exit_speed + 2.0f*BRAKE_MARGIN*acceleration*distance_to_brake/mm_per_rpm));
     if(done) desired_f = desired_l = 0;
     else {
-        if(seg > 0.1f) {
+        if(index+1U == count && dist <= FINAL_APPROACH_MM) {
+            /* Steer straight to the final point and beat integer RPM rounding. */
+            scale = af(df)*forward_scale + af(dl)*left_scale;
+            if(limit < FINAL_APPROACH_MIN_RPM) limit = minf(nodes[index].rpm, FINAL_APPROACH_MIN_RPM);
+            desired_f = limit*df*forward_scale/scale;
+            desired_l = limit*dl*left_scale/scale;
+        } else if(seg > 0.1f) {
             if(along < 0) limit = -limit;
             scale = af(uf)*forward_scale + af(ul)*left_scale;
             correction_f = -ul*kp*cross*forward_scale;

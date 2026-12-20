@@ -23,6 +23,7 @@ uint8_t Chassis_PathAppend(float forward_mm, float left_mm, uint16_t rpm, uint16
 ChassisResult_t Chassis_PathStart(void);
 
 /* Internal hooks for chassis_heading.c. */
+void Chassis_PathResetVelocity(void);
 void Chassis_PathCancel(void);
 uint8_t Chassis_PathCompute(float forward_mm, float left_mm, uint32_t dt_ms, float *f_rpm, float *l_rpm);
 #endif

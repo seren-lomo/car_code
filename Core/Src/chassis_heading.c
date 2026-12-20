@@ -12,12 +12,18 @@
 #define FINE_TUNE_SETTLE_MS 250U
 #define PATH_FINISH_GRACE_MM 20.0f
 #define PATH_FINISH_GRACE_MS 3000U
+#define PATH_IMU_PAUSE_BUDGET_MS 600U
 #define STALL_MS 1000U
 #define FINE_MOVE_DISTANCE_KP 0.40f
 #define FINE_XY_AXIS 4U
+#define BRAKE_MARGIN 0.8f
+#define YAW_INTEGRAL_RATIO 0.6f
+#define YAW_HOLD_RAMP_SCALE 4.0f
+#define TURN_BRAKE_MARGIN 0.7f
+#define TURN_DEG_PER_RPM_MAX 1.5f
 
 volatile ChassisHeadingConfig_t chassis_heading_config = {
-    0.45f, 1.5f, 0.05f, 12.0f, 80.0f, 3.0f, 1.0f, 0.15f, 20.0f, -1
+    0.55f, 2.5f, 0.12f, 25.0f, 130.0f, 3.0f, 0.5f, 0.15f, 20.0f, -1, 1.5f
 };
 volatile ChassisHeading_t chassis_heading;
 volatile ChassisHeadingFaultSnapshot_t chassis_heading_fault_snapshot;
@@ -28,11 +34,14 @@ static uint8_t have_config, preparing, step, waiting, pending_function;
 static uint16_t rpm_limit;
 static uint32_t previous_counter, request_tick, started, last_cycle, cycle_started, settle_tick;
 static uint8_t settling, fine_move;
+static uint8_t imu_paused;
+static uint32_t imu_pause_started, imu_pause_used;
 static int32_t origin[4], position[4], previous_position[4];
 static int16_t measured_speed[4], next_rpm[4];
 static uint32_t stalled_ms[4];
 static float mm_per_count, correction_factor;
-static float translation, rotation, previous_yaw, yaw_rate, yaw_rpm_remainder;
+static float translation, rotation, previous_yaw, yaw_rate, yaw_integral, yaw_rpm_remainder;
+static float odo_forward, odo_left, previous_odo_theta;
 static float fine_forward_rpm, fine_left_rpm;
 static uint32_t previous_angle_tick, previous_angle_count;
 static IMU_Data_t sample;
@@ -40,16 +49,49 @@ static float turn_previous_yaw;
 static uint32_t turn_previous_count, turn_previous_tick;
 
 static float absf(float v) { return v < 0.0f ? -v : v; }
-static float clamp(float v, float lo, float hi)//ÏÞ·ùº¯Êý
+static float clamp(float v, float lo, float hi)//é™å¹…å‡½æ•°
 { return v < lo ? lo : (v > hi ? hi : v); }
-static float wrap(float v)//½Ç¶È¹ýÁã´¦Àíº¯Êý
+static float wrap(float v)//è§’åº¦è¿‡é›¶å¤„ç†å‡½æ•°
 {
     while (v >= 180.0f) v -= 360.0f;
     while (v < -180.0f) v += 360.0f;
     return v;
 }
-static float approach(float current, float target, float limit)//Ð±ÆÂº¯Êý
+static float approach(float current, float target, float limit)//æ–œå¡å‡½æ•°
 { return current + clamp(target - current, -limit, limit); }
+static float root(float x)
+{
+    float r;
+    uint8_t i;
+    if (x <= 0.0f) return 0.0f;
+    r = x > 1.0f ? x : 1.0f;
+    for (i = 0U; i < 20U; i++) r = 0.5f * (r + x / r);
+    return r;
+}
+/* Range-reduced degree sine; avoids libm code/stack on Cortex-M3. */
+static float sine(float deg)
+{
+    float x, x2;
+    deg = wrap(deg);
+    if (deg > 90.0f) deg = 180.0f - deg;
+    else if (deg < -90.0f) deg = -180.0f - deg;
+    x = deg * (PI_F / 180.0f);
+    x2 = x * x;
+    return x * (1.0f + x2 * (-1.0f / 6.0f + x2 * (1.0f / 120.0f +
+        x2 * (-1.0f / 5040.0f + x2 * (1.0f / 362880.0f)))));
+}
+
+static uint8_t send_wheel_stops(void)
+{
+    uint8_t i, failed_address = 0U;
+    /* Immediate stops also cancel any partially queued velocity batch. */
+    for (i = 0U; i < 4U; i++) {
+        Emm_V5_Stop_Now(wheels.address[i], false);
+        if (can_last_tx_status != HAL_OK && failed_address == 0U)
+            failed_address = wheels.address[i];
+    }
+    return failed_address;
+}
 
 static void capture_fault(uint32_t fault, uint8_t address)
 {
@@ -86,14 +128,12 @@ static void capture_fault(uint32_t fault, uint8_t address)
     chassis_heading_fault_snapshot.valid = 1U;
 }
 
-static void stop_wheels(void)//µ×²ã¼±Í£º¯Êý
+static void stop_wheels(void)//åº•å±‚æ€¥åœå‡½æ•°
 {
     uint8_t i;
     if (!have_config) return;
-    /* Immediate individual stops also cancel any queued synchronous movement.
-     * Do not send a sync trigger after aborting a partially queued batch. */
-    for (i = 0U; i < 4U; i++) Emm_V5_Stop_Now(wheels.address[i], false);
-    translation = rotation = yaw_rpm_remainder = 0.0f;
+    (void)send_wheel_stops();
+    translation = rotation = yaw_integral = yaw_rpm_remainder = 0.0f;
     fine_forward_rpm = fine_left_rpm = 0.0f;
     Chassis_PathCancel();
     chassis_heading.translation_rpm = chassis_heading.correction_rpm = 0.0f;
@@ -101,7 +141,7 @@ static void stop_wheels(void)//µ×²ã¼±Í£º¯Êý
     waiting = 0U;
     chassis_heading.pending_address = chassis_heading.pending_function = 0U;
 }
-static void fail(uint32_t fault, uint8_t address)//¹ÊÕÏ´¦Àí
+static void fail(uint32_t fault, uint8_t address)//æ•…éšœå¤„ç†
 {
     capture_fault(fault, address);
     chassis_motion.fault = fault;
@@ -110,14 +150,14 @@ static void fail(uint32_t fault, uint8_t address)//¹ÊÕÏ´¦Àí
     chassis_heading.phase = 4U;
     stop_wheels();
 }
-void Chassis_HeadingStop(void)//Õý³£Í£³µ
+void Chassis_HeadingStop(void)//æ­£å¸¸åœè½¦
 {
     stop_wheels();
     chassis_heading.phase = 4U;
     if (chassis_motion.state != CHASSIS_FAULT) chassis_motion.state = CHASSIS_STOPPED;
 }
 
-static uint8_t valid_config(float mm, uint16_t rpm)//²ÎÊý°²È«Ð£Ñé
+static uint8_t valid_config(float mm, uint16_t rpm)//å‚æ•°å®‰å…¨æ ¡éªŒ
 {
     uint8_t i, j;
     if (!(mm >= -CHASSIS_MAX_DISTANCE_MM && mm <= CHASSIS_MAX_DISTANCE_MM) ||
@@ -129,7 +169,8 @@ static uint8_t valid_config(float mm, uint16_t rpm)//²ÎÊý°²È«Ð£Ñé
         !(tuning.distance_kp >= 0.01f && tuning.distance_kp <= 2.0f) ||
         !(tuning.yaw_kp > 0.0f && tuning.yaw_kp <= 10.0f) ||
         !(tuning.yaw_kd >= 0.0f && tuning.yaw_kd <= 2.0f) ||
-        !(tuning.max_correction_rpm >= 1.0f && tuning.max_correction_rpm <= 30.0f) ||
+        !(tuning.yaw_ki >= 0.0f && tuning.yaw_ki <= 5.0f) ||
+        !(tuning.max_correction_rpm >= 1.0f && tuning.max_correction_rpm <= 45.0f) ||
         !(tuning.ramp_rpm_per_s >= 10.0f && tuning.ramp_rpm_per_s <= 300.0f) ||
         !(tuning.distance_tolerance_mm >= 0.5f && tuning.distance_tolerance_mm <= 20.0f) ||
         !(tuning.yaw_tolerance_deg >= 0.2f && tuning.yaw_tolerance_deg <= 5.0f) ||
@@ -222,11 +263,14 @@ static ChassisResult_t start_move(float mm, uint16_t rpm, uint8_t axis, uint8_t 
     previous_yaw = sample.angle_deg[2];
     previous_angle_tick = sample.angle_tick;
     previous_angle_count = sample.angle_count;
-    yaw_rate = translation = rotation = yaw_rpm_remainder = 0.0f;
+    yaw_rate = translation = rotation = yaw_integral = yaw_rpm_remainder = 0.0f;
+    odo_forward = odo_left = previous_odo_theta = 0.0f;
     fine_forward_rpm = fine_left_rpm = 0.0f;
     settling = 0U;
     step = waiting = 0U;
     preparing = 1U;
+    imu_paused = 0U;
+    imu_pause_used = 0U;
     started = HAL_GetTick();
     last_cycle = started;
     cycle_started = started;
@@ -266,7 +310,10 @@ ChassisResult_t Chassis_MoveLeftHold(float mm, uint16_t max_rpm)
 { return start_move(mm, max_rpm, 1U, 0U); }
 void Chassis_HeadingSetTargetRawYaw(float raw_yaw_deg)
 {
-    if (chassis_heading.action != 1U) chassis_heading.target_yaw_deg = wrap(raw_yaw_deg);
+    if (chassis_heading.action != 1U) {
+        chassis_heading.target_yaw_deg = wrap(raw_yaw_deg);
+        yaw_integral = 0.0f;
+    }
 }
 ChassisResult_t Chassis_TurnRelative(float degrees, uint16_t max_rpm)
 { return start_move(degrees, max_rpm, 2U, 0U); }
@@ -282,7 +329,7 @@ static volatile uint32_t *counter(uint8_t addr, uint8_t function)
     if (function == 0x3AU) return &motor_feedback[addr].flags_count;
     return &motor_feedback[addr].ack_count;
 }
-static uint8_t reply_received(uint8_t addr, uint8_t function, uint8_t i)//½ÓÊÕµ½µÄÎ»ÖÃ/ËÙ¶È¸üÐÂµ½Êý×éÀï
+static uint8_t reply_received(uint8_t addr, uint8_t function, uint8_t i)//æŽ¥æ”¶åˆ°çš„ä½ç½®/é€Ÿåº¦æ›´æ–°åˆ°æ•°ç»„é‡Œ
 {
     if (*counter(addr, function) != previous_counter) {
         if (function == 0x36U) position[i] = motor_feedback[addr].position;
@@ -301,7 +348,7 @@ static uint8_t reply_received(uint8_t addr, uint8_t function, uint8_t i)//½ÓÊÕµ½
     }
     return 0U;
 }
-static void issue(uint8_t i, uint8_t function)//CAN Ö¸Áî²¢¿ªÊ¼¼ÆÊ±
+static void issue(uint8_t i, uint8_t function)//CAN æŒ‡ä»¤å¹¶å¼€å§‹è®¡æ—¶
 {
     uint8_t addr = wheels.address[i];
     int16_t rpm = next_rpm[i];
@@ -352,9 +399,10 @@ static void fine_xy_velocity(float forward_error, float left_error, float max_ch
 
 static uint8_t compute(uint32_t now)
 {
-    float q[4], forward, left, error, desired, rotate, max_change;
-    float f, l, r, wheel[4], largest = 0.0f;
-    uint8_t i, stopped = 1U, path_done = 0U;
+    float dq[4], dF, dL, forward, left, error, desired, rotate, max_change, rot_max_change, dt_s;
+    float prev_translation, f, l, r, wheel[4], largest = 0.0f;
+    float imu_dt_s = 0.0f;
+    uint8_t i, stopped = 1U, path_done = 0U, fresh_imu = 0U;
     float path_f = 0.0f, path_l = 0.0f;
     float forward_error = 0.0f, left_error = 0.0f;
     uint16_t wheel_limit;
@@ -374,7 +422,7 @@ static uint8_t compute(uint32_t now)
             fail(CHASSIS_FEEDBACK_ERROR, wheels.address[i]); return 0U;
         }
         chassis_motion.measured_delta[i] = (int32_t)delta;
-        q[i] = (float)delta * wheels.forward_sign[i] * mm_per_count;
+        dq[i] = (float)change * wheels.forward_sign[i] * mm_per_count;
         if (measured_speed[i] < -1 || measured_speed[i] > 1) stopped = 0U;
         if ((next_rpm[i] >= 5 || next_rpm[i] <= -5) &&
             measured_speed[i] >= -1 && measured_speed[i] <= 1 &&
@@ -385,9 +433,23 @@ static uint8_t compute(uint32_t now)
             fail(CHASSIS_WHEEL_STALLED, wheels.address[i]); return 0U;
         }
     }
-    /* Rotation cancels in these X-mecanum translation projections. */
-    forward = (q[0] + q[1] + q[2] + q[3]) * 0.25f / wheels.forward_correction;
-    left = (-q[0] + q[1] + q[2] - q[3]) * 0.25f / wheels.left_correction;
+    /* Rotation cancels in these X-mecanum body-frame increments; rotate by IMU
+     * heading deviation so lateral drift from transient yaw error is observed. */
+    dF = (dq[0] + dq[1] + dq[2] + dq[3]) * 0.25f / wheels.forward_correction;
+    dL = (-dq[0] + dq[1] + dq[2] - dq[3]) * 0.25f / wheels.left_correction;
+    if (!turning) {
+        float theta = -yaw_error;
+        float mid_theta = wrap(previous_odo_theta + wrap(theta - previous_odo_theta) * 0.5f);
+        float s = sine(mid_theta), c = sine(mid_theta + 90.0f);
+        odo_forward += dF * c - dL * s;
+        odo_left += dF * s + dL * c;
+        previous_odo_theta = theta;
+    } else {
+        odo_forward += dF;
+        odo_left += dL;
+    }
+    forward = odo_forward;
+    left = odo_left;
     chassis_heading.forward_mm = forward;
     chassis_heading.left_mm = left;
     chassis_heading.traveled_mm = chassis_motion.axis == 0U ? forward :
@@ -400,14 +462,17 @@ static uint8_t compute(uint32_t now)
     }
     chassis_heading.remaining_mm = error;
 
-    /* Use angle-derived rate only on a fresh IMU sample; HWT101 need not send
-     * a 0x52 gyro frame. */
+    /* Use angle-derived rate only on a fresh IMU sample; adapt the low-pass
+     * factor to the actual IMU interval so 10 Hz output does not add 400 ms lag. */
     if (sample.angle_count != previous_angle_count) {
         uint32_t elapsed = sample.angle_tick - previous_angle_tick;
+        fresh_imu = 1U;
         if (elapsed != 0U && elapsed <= IMU_TIMEOUT_MS) {
             float measured = wrap(sample.angle_deg[2] - previous_yaw) *
                 tuning.imu_yaw_sign * (1000.0f / elapsed);
-            yaw_rate += 0.25f * (measured - yaw_rate);
+            float alpha = clamp((float)elapsed / 35.0f, 0.25f, 0.85f);
+            yaw_rate += alpha * (measured - yaw_rate);
+            imu_dt_s = (float)(elapsed > 200U ? 200U : elapsed) * 0.001f;
         }
         previous_yaw = sample.angle_deg[2];
         previous_angle_tick = sample.angle_tick;
@@ -415,18 +480,24 @@ static uint8_t compute(uint32_t now)
     }
     if (turning || fine_xy) desired = 0.0f;
     else if (fine_move) desired = fine_axis_rpm(error, correction_factor);
-    else desired = absf(error) <= tuning.distance_tolerance_mm ? 0.0f ://Ä¿±êÆ½ÒÆËÙ¶È
-        clamp(tuning.distance_kp * error * correction_factor, -(float)rpm_limit, (float)rpm_limit);
-    rotate = absf(yaw_error) <= yaw_tolerance ? 0.0f :
-        clamp(tuning.yaw_kp * yaw_error - tuning.yaw_kd * yaw_rate, -yaw_limit, yaw_limit);
-    if (fine_move && turning && absf(yaw_error) > yaw_tolerance && absf(rotate) < 1.0f)
-        rotate = yaw_error < 0.0f ? -1.0f : 1.0f;
+    else if (absf(error) <= tuning.distance_tolerance_mm) desired = 0.0f;
+    else {
+        float mm_per_rpm = PI_F * wheels.wheel_diameter_mm /
+            (60.0f * wheels.motor_turns_per_wheel_turn * correction_factor);
+        float limit = tuning.distance_kp * absf(error) * correction_factor;
+        float brake = root(2.0f * BRAKE_MARGIN * tuning.ramp_rpm_per_s * absf(error) / mm_per_rpm);
+        if (brake < limit) limit = brake;
+        if (limit > (float)rpm_limit) limit = (float)rpm_limit;
+        desired = error > 0.0f ? limit : -limit;
+    }
     if (chassis_heading.action == 2U) {
         path_done = Chassis_PathCompute(forward, left, dt, &path_f, &path_l);
         error = path_done ? 0.0f : tuning.distance_tolerance_mm + 1.0f;
     }
     /* Limit catch-up after scheduler delays; never create a large velocity jump. */
-    max_change = tuning.ramp_rpm_per_s * (dt > 50U ? 50U : dt) * 0.001f;
+    dt_s = (float)(dt > 50U ? 50U : dt) * 0.001f;
+    max_change = tuning.ramp_rpm_per_s * dt_s;
+    prev_translation = translation;
     if (fine_xy) {
         fine_xy_velocity(forward_error, left_error, max_change);
         f = fine_forward_rpm; l = fine_left_rpm;
@@ -439,7 +510,39 @@ static uint8_t compute(uint32_t now)
         f = chassis_motion.axis == 0U ? translation : 0.0f;
         l = chassis_motion.axis == 1U ? translation : 0.0f;
     }
-    rotation = approach(rotation, rotate, max_change);
+    if (!turning && (absf(error) > tuning.distance_tolerance_mm || absf(translation) >= 0.5f)) {
+        float pd, i_limit = YAW_INTEGRAL_RATIO * yaw_limit;
+        float prev_mag = absf(prev_translation), cur_mag = absf(translation);
+        if (prev_translation * translation < 0.0f) {
+            yaw_integral = 0.0f;
+        } else if (cur_mag < prev_mag && prev_mag > 1.0f) {
+            yaw_integral *= cur_mag / prev_mag;
+        }
+        if (absf(yaw_error) > yaw_tolerance) {
+            pd = tuning.yaw_kp * yaw_error - tuning.yaw_kd * yaw_rate;
+            if (tuning.yaw_ki > 0.0f && fresh_imu && imu_dt_s > 0.0f &&
+                !((pd + yaw_integral >= yaw_limit && yaw_error > 0.0f) ||
+                  (pd + yaw_integral <= -yaw_limit && yaw_error < 0.0f))) {
+                yaw_integral = clamp(yaw_integral + tuning.yaw_ki * yaw_error * imu_dt_s, -i_limit, i_limit);
+            }
+        } else {
+            pd = -tuning.yaw_kd * yaw_rate;
+        }
+        rotate = clamp(pd + yaw_integral, -yaw_limit, yaw_limit);
+    } else {
+        yaw_integral = 0.0f;
+        rotate = absf(yaw_error) <= yaw_tolerance ? 0.0f :
+            clamp(tuning.yaw_kp * yaw_error - tuning.yaw_kd * yaw_rate, -yaw_limit, yaw_limit);
+        if (turning && absf(yaw_error) > yaw_tolerance) {
+            float turn_brake = root(2.0f * TURN_BRAKE_MARGIN * tuning.ramp_rpm_per_s *
+                absf(yaw_error) / TURN_DEG_PER_RPM_MAX);
+            rotate = clamp(rotate, -turn_brake, turn_brake);
+            if (absf(rotate) < 1.0f && rotate * yaw_error >= 0.0f)
+                rotate = yaw_error < 0.0f ? -1.0f : 1.0f;
+        }
+    }
+    rot_max_change = turning ? max_change : (YAW_HOLD_RAMP_SCALE * max_change);
+    rotation = approach(rotation, rotate, rot_max_change);
 
     if (absf(error) <= tuning.distance_tolerance_mm &&
         absf(yaw_error) <= yaw_tolerance &&
@@ -469,9 +572,34 @@ static uint8_t compute(uint32_t now)
     } else {
         yaw_rpm_remainder = 0.0f;
     }
+    /* Rotate target-frame translation into the body frame while angled. */
+    if (!turning && (f != 0.0f || l != 0.0f)) {
+        float s = sine(-yaw_error), c = sine(-yaw_error + 90.0f);
+        float fb = f * c + l * s * (wheels.forward_correction / wheels.left_correction);
+        float lb = -f * s * (wheels.left_correction / wheels.forward_correction) + l * c;
+        f = fb;
+        l = lb;
+    }
+    wheel_limit = chassis_heading.action == 2U ? chassis_path.speed_limit_rpm : rpm_limit;
+    /* Preserve full heading correction authority during high-speed translation. */
+    if (!turning) {
+        float r_abs = absf(r);
+        if (r_abs > (float)wheel_limit) {
+            r = r > 0.0f ? (float)wheel_limit : -(float)wheel_limit;
+            r_abs = (float)wheel_limit;
+        }
+        {
+            float trans_budget = (float)wheel_limit - r_abs;
+            float trans_sum = absf(f) + absf(l);
+            if (trans_sum > trans_budget && trans_sum > 0.0f) {
+                float scale = trans_budget / trans_sum;
+                f *= scale;
+                l *= scale;
+            }
+        }
+    }
     wheel[0] = f - l - r; wheel[1] = f + l + r;
     wheel[2] = f + l - r; wheel[3] = f - l + r;
-    wheel_limit = chassis_heading.action == 2U ? chassis_path.speed_limit_rpm : rpm_limit;
     /* Scale the whole vector together so saturation preserves the mixture. */
     for (i = 0U; i < 4U; i++) if (absf(wheel[i]) > largest) largest = absf(wheel[i]);
     for (i = 0U; i < 4U; i++) {
@@ -498,13 +626,61 @@ static uint8_t path_finish_grace(void)
         chassis_motion.elapsed_ms - chassis_motion.timeout_ms < PATH_FINISH_GRACE_MS;
 }
 
+static uint8_t path_imu_ready(uint32_t now, uint8_t fresh)
+{
+    uint32_t paused_ms;
+    if (!imu_paused) {
+        uint8_t i, failed_address = 0U;
+        if (fresh) return 1U;
+        if (preparing || chassis_heading.action != 2U || !chassis_path.active ||
+            imu_pause_used >= PATH_IMU_PAUSE_BUDGET_MS) {
+            fail(CHASSIS_IMU_OFFLINE, 0U);
+            return 0U;
+        }
+        failed_address = send_wheel_stops();
+        if (failed_address != 0U) {
+            fail(CHASSIS_TX_ERROR, failed_address);
+            return 0U;
+        }
+        imu_paused = 1U;
+        imu_pause_started = now;
+        step = waiting = settling = 0U;
+        chassis_heading.pending_address = chassis_heading.pending_function = 0U;
+        chassis_heading.settled_ms = 0U;
+        translation = rotation = yaw_integral = yaw_rpm_remainder = yaw_rate = 0.0f;
+        chassis_heading.translation_rpm = chassis_heading.correction_rpm = 0.0f;
+        for (i = 0U; i < 4U; i++) {
+            stalled_ms[i] = 0U;
+            next_rpm[i] = chassis_heading.wheel_rpm[i] = 0;
+        }
+        Chassis_PathResetVelocity();
+        return 0U;
+    }
+
+    paused_ms = now - imu_pause_started;
+    if (paused_ms >= PATH_IMU_PAUSE_BUDGET_MS - imu_pause_used) {
+        fail(CHASSIS_IMU_OFFLINE, 0U);
+        return 0U;
+    }
+    if (!fresh || paused_ms < TRAVEL_SETTLE_MS) return 0U;
+    imu_pause_used += paused_ms;
+    imu_paused = 0U;
+    started += paused_ms;
+    chassis_motion.elapsed_ms = now - started;
+    previous_yaw = sample.angle_deg[2];
+    previous_angle_tick = sample.angle_tick;
+    previous_angle_count = sample.angle_count;
+    last_cycle = cycle_started = now;
+    return 1U;
+}
+
 void Chassis_HeadingTask(void)
 {
     uint32_t now = HAL_GetTick();
     uint8_t i, function;
     if (chassis_motion.state != CHASSIS_RUNNING) return;
     chassis_motion.elapsed_ms = now - started;
-    if (!IMU_GetData(&sample)) { fail(CHASSIS_IMU_OFFLINE, 0U); return; }
+    if (!path_imu_ready(now, IMU_GetData(&sample))) return;
     chassis_heading.yaw_deg = sample.angle_deg[2];
     if (chassis_heading.action == 1U) {
         if (sample.angle_count != turn_previous_count) {
@@ -555,6 +731,8 @@ void Chassis_HeadingTask(void)
             stalled_ms[i] = 0U;
             chassis_motion.measured_delta[i] = chassis_motion.expected_delta[i] = 0;
         }
+        odo_forward = odo_left = yaw_integral = 0.0f;
+        previous_odo_theta = chassis_heading.action == 1U ? 0.0f : -chassis_heading.yaw_error_deg;
         preparing = 0U;
         chassis_heading.phase = 2U;
         last_cycle = now;

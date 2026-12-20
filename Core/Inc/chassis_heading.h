@@ -7,16 +7,17 @@
 #define CHASSIS_FINE_MOVE_RPM 35U
 
 typedef struct {
-    float distance_kp;           /* motor RPM / mm, default 0.20 */
-    float yaw_kp;                /* differential motor RPM / degree, default 1.5 */
-    float yaw_kd;                /* differential RPM / (degree/s), default 0.05 */
-    float max_correction_rpm;    /* default 12 RPM */
-    float ramp_rpm_per_s;        /* software acceleration limit, current default 60 */
+    float distance_kp;           /* motor RPM / mm, default 0.45 */
+    float yaw_kp;                /* differential motor RPM / degree, default 2.5 */
+    float yaw_kd;                /* differential RPM / (degree/s), default 0.12 */
+    float max_correction_rpm;    /* default 25 RPM */
+    float ramp_rpm_per_s;        /* software acceleration limit, current default 80 */
     float distance_tolerance_mm; /* default 3 mm of wheel odometry */
-    float yaw_tolerance_deg;     /* In-place turn tolerance, default 1 degree. */
+    float yaw_tolerance_deg;     /* In-place turn tolerance, default 0.5 degree. */
     float hold_yaw_tolerance_deg; /* Translation deadband, default 0.15 degree. */
     float max_yaw_error_deg;     /* default 20 degrees: fault stop */
     int8_t imu_yaw_sign;         /* Vehicle default -1; +1 if raw yaw grows on CCW turn. */
+    float yaw_ki;                /* differential RPM / (degree*s), default 1.5 */
 } ChassisHeadingConfig_t;
 
 typedef struct {

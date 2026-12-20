@@ -42,14 +42,15 @@
  * No stepper motion occurs at boot; explicitly record the manually set pose.
  */
 #define ARM_PULSES_PER_REV       3200U /* 200 steps * MStep 16 */
-#define ARM_Z_RPM                180U
-#define ARM_YAW_RPM              55U
+#define ARM_Z_RPM                200U
+#define ARM_YAW_RPM              60U
 #define ARM_REACH_RPM            85U
 #define ARM_ACCELERATION         200U
+#define ARM_REACH_ACCELERATION   150U
 #define ARM_TOLERANCE_CDEG       50U
-#define ARM_Z_MIN_CDEG          (-136800L) /* 145 mm * 900 cdeg/mm---150ÏÞÎ» */
+#define ARM_Z_MIN_CDEG          (-136800L) /* 145 mm * 900 cdeg/mm---150é™ä½ */
 #define ARM_Z_MAX_CDEG           0L /* normal command limit at the recorded origin */
-#define ARM_YAW_MIN_CDEG        (-27000L)//30¶ÈÐÐ³Ì£¬90¶ÈÎª27000
+#define ARM_YAW_MIN_CDEG        (-27000L)//30åº¦è¡Œç¨‹ï¼Œ90åº¦ä¸º27000
 #define ARM_YAW_MAX_CDEG         27000L /* normal work yaw: +90 degrees at 3:1 */
 #define ARM_REACH_MIN_CDEG      (-38196L) /* floor(120 mm * 36000 / 113.1) */
 #define ARM_REACH_MAX_CDEG       0L /* origin = foremost; +reach goes forward */
@@ -57,15 +58,15 @@
 /* Placeholder pick stroke: 90 MOTOR degrees. Set sign and stroke after
  * measuring the Z belt. It is an offset from the visually aligned Z pose.
  */
-#define ARM_PICK_DROP_CDEG       59450L /* 100 mm down at 40 mm/motor turn *///1mm 900×¥È¡ÏÂ½µ¾àÀë
+#define ARM_PICK_DROP_CDEG       59450L /* 100 mm down at 40 mm/motor turn *///1mm 900æŠ“å–ä¸‹é™è·ç¦»
 #define ARM_Z_DOWN_SIGN         (-1L) /* measured: negative Z goes down */
 
 /* Claw PWM on TIM3_CH1 (PA6) and TIM3_CH3 (PB0). */
 #define ARM_CLAW_OPEN_COMPARE    50U
 #define ARM_TRAY_CLAW_RELEASE_COMPARE 110U
-#define ARM_TRAY_CLAW_OPEN_COMPARE 148U//¶æ»úÉÙ×ª
+#define ARM_TRAY_CLAW_OPEN_COMPARE 148U//èˆµæœºå°‘è½¬
 #define ARM_CLAW_CLOSED_COMPARE  170U
-#define ARM_CLAW_CLOSE_MS        350U
+#define ARM_CLAW_CLOSE_MS        300U
 
 /* Origin is fully UP and fully FORWARD. Reach=0 is NOT retracted.
  * Yaw clearance: reach Z=0 and retract to 60 mm before yaw.
@@ -75,8 +76,8 @@
  * Before yaw: reach the clearance pose. After yaw: approach the target pose.
  */
 #define ARM_CLEAR_Z_CDEG         0L
-#define ARM_PROCESSING_PARK_Z_CDEG 0L /* 1.5 mm above the recorded origin ¶îÍâÉÏÉý*/
-#define ARM_CLEAR_REACH_CDEG    (-19098L) /* 60 mm * 36000 / 113.1, rounded *///×ªyawÇ°ÍËµÄ¾àÀë
+#define ARM_PROCESSING_PARK_Z_CDEG 0L /* 1.5 mm above the recorded origin é¢å¤–ä¸Šå‡*/
+#define ARM_CLEAR_REACH_CDEG    (-19098L) /* 60 mm * 36000 / 113.1, rounded *///è½¬yawå‰é€€çš„è·ç¦»
 #define ARM_YAW_MIN_Z_CDEG      (-94500L) /* maximum 105 mm down while yaw rotates */
 /* Below this height, lift before withdrawing to avoid nearby material. */
 #ifndef ARM_PARALLEL_RETRACT_ENABLE
@@ -90,8 +91,8 @@
  * is at a clear height. Z and reach can move together outside the yaw step.
  */
 #define ARM_ALIGN_MICRO_YAW_STEP_CDEG   300L
-#define ARM_MATERIAL_ALIGN_YAW_STEP_CDEG  24000L //µ¥´Î²½³¤/* max 45 degrees per direct turn at Z clearance */
-#define ARM_MATERIAL_ALIGN_YAW_LIMIT_CDEG 24000L //Ô­ÁÏÇøÖ±×ªÉÈÇøÏÞ·ù45-80/* direct-turn sector: +/-45 degrees from work origin */
+#define ARM_MATERIAL_ALIGN_YAW_STEP_CDEG  24000L //å•æ¬¡æ­¥é•¿/* max 45 degrees per direct turn at Z clearance */
+#define ARM_MATERIAL_ALIGN_YAW_LIMIT_CDEG 24000L //åŽŸæ–™åŒºç›´è½¬æ‰‡åŒºé™å¹…45-80/* direct-turn sector: +/-45 degrees from work origin */
 #define ARM_ALIGN_MICRO_MIN_Z_CDEG      ARM_YAW_MIN_Z_CDEG
 #define ARM_ALIGN_MICRO_MIN_REACH_CDEG  ARM_CLEAR_REACH_CDEG
 #define ARM_ALIGN_REACH_TOLERANCE_CDEG 90U /* visual reach move completion only */
@@ -101,35 +102,41 @@
 #ifndef ARM_TRAY_ENABLED
 #define ARM_TRAY_ENABLED         (CHASSIS_ROUTE_MODE || ARM_STANDALONE_ENABLED)
 #endif
-#define ARM_TRAY_FIRST_COMPARE   54U //Ô­ÁÏÇø¶æ»úPWM ¼Ó´ó¾ÍÊÇÄæÊ±Õë¶à×ª£¬Ô¼¼Ó 8 ¶ÔÓ¦¶à×ª 10¡ã
+#define ARM_TRAY_FIRST_COMPARE   54U //åŽŸæ–™åŒºèˆµæœºPWM åŠ å¤§å°±æ˜¯é€†æ—¶é’ˆå¤šè½¬ï¼Œçº¦åŠ  8 å¯¹åº”å¤šè½¬ 10Â°
 #define ARM_TRAY_SECOND_COMPARE  150U
 #define ARM_TRAY_THIRD_COMPARE   226U
-#define ARM_TRAY_PICK_COMPARE_OFFSET 24U /* about 20 degrees counterclockwise ¶æÅÌ¶à×ª*/
-#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (5L)//µÚÒ»ÅÌÉÙ×ª10¶È ¾ø¶ÔÖµÔ½Ð¡ÄæÊ±Õë×ªµÃÔ½¶à
-#define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-14L) /* µÚ¶þÅÌ²¹³¥signed adjustment to the second pickup only */
+#define ARM_TRAY_PICK_COMPARE_OFFSET 24U /* about 20 degrees counterclockwise èˆµç›˜å¤šè½¬*/
+#define ARM_TRAY_FIRST_PICK_EXTRA_COMPARE  (5L)//ç¬¬ä¸€ç›˜å°‘è½¬10åº¦ ç»å¯¹å€¼è¶Šå°é€†æ—¶é’ˆè½¬å¾—è¶Šå¤š
+#define ARM_TRAY_SECOND_PICK_EXTRA_COMPARE (-9L) /* ç¬¬äºŒç›˜è¡¥å¿signed adjustment to the second pickup only */
 #define ARM_TRAY_TRANSFER_MIN_Z_CDEG (-9000L) /* carrying sweep starts within 10 mm of the upper origin */
 #define ARM_TRAY_SETTLE_MS       1000U /* allow the full two-index sweep */
 #define ARM_CLAW_RELEASE_MS      150U
-#define ARM_TRAY_UNLOAD_RELEASE_MS 300U
-#define ARM_TRAY_REACH_CDEG      (-36604L) /* tray pickup: about 115 mm back at 113.1 mm per turn *///´Ö¼Ó¹¤ÔÝ´æ×¥È¡ ×ªyawºóÍËµÄ¾àÀë
+#define ARM_TRAY_UNLOAD_RELEASE_MS 250U
+#define ARM_TRAY_REACH_CDEG      (-36604L) /* tray pickup: about 115 mm back at 113.1 mm per turn *///ç²—åŠ å·¥æš‚å­˜æŠ“å– è½¬yawåŽé€€çš„è·ç¦»
 #ifndef ARM_PROCESSING_TRAY_LOAD_REACH_CDEG
-#define ARM_PROCESSING_TRAY_LOAD_REACH_CDEG (-30239L) /* processing work area to tray: 95 mm back *///´Ö¼Ó¹¤Çø×¥Íê·Å»Ø¶æÅÌºóÍËµÄ¾àÀë95mm
+#define ARM_PROCESSING_TRAY_LOAD_REACH_CDEG (-30239L) /* processing work area to tray: 95 mm back *///ç²—åŠ å·¥åŒºæŠ“å®Œæ”¾å›žèˆµç›˜åŽé€€çš„è·ç¦»95mm
 #endif 
-#define ARM_MATERIAL_TRAY_LOAD_REACH_CDEG (-27055L) /* 20 mm less retraction than -33421 cdeg Ô­ÁÏÇø»úÐµ±ÛºóÍË*/
+#define ARM_MATERIAL_TRAY_LOAD_REACH_CDEG (-27055L) /* 20 mm less retraction than -33421 cdeg åŽŸæ–™åŒºæœºæ¢°è‡‚åŽé€€*/
 #define ARM_MATERIAL_TRAY_LOAD_TOLERANCE_CDEG 90U
-#define ARM_TRAY_YAW_CDEG        43800L /* material loading, motor cdeg Ô­ÁÏÈ¥yaw*/
+#define ARM_TRAY_YAW_CDEG        43800L /* material loading, motor cdeg åŽŸæ–™åŽ»yaw*/
 #ifndef ARM_STORAGE_TRAY_PICK_YAW_CDEG
-#define ARM_STORAGE_TRAY_PICK_YAW_CDEG 42450L /* storage ÔÝ´æÇø×¥È¡yawpickup: 141.5 degrees at 3:1 */
+#define ARM_STORAGE_TRAY_PICK_YAW_CDEG 42450L /* storage æš‚å­˜åŒºæŠ“å–yawpickup: 141.5 degrees at 3:1 */
 #endif
 #ifndef ARM_PROCESSING_TRAY_YAW_CDEG
-#define ARM_PROCESSING_TRAY_YAW_CDEG 42450L /* processing, motor cdeg ´Ö¼Ó¹¤Çøyaw×¥È¡ Êµ¼Ê½Ç¶È*300*/
+#define ARM_PROCESSING_TRAY_YAW_CDEG 42450L /* processing, motor cdeg ç²—åŠ å·¥åŒºyawæŠ“å– å®žé™…è§’åº¦*300*/
 #endif
 #ifndef ARM_PROCESSING_TRAY_LOAD_YAW_CDEG
-#define ARM_PROCESSING_TRAY_LOAD_YAW_CDEG 43800L /* work area to tray: +146 degrees at 3:1  146´Ö¼Ó¹¤yaw·ÅÖÃ */
+#define ARM_PROCESSING_TRAY_LOAD_YAW_CDEG 43800L /* work area to tray: +146 degrees at 3:1  146ç²—åŠ å·¥yawæ”¾ç½® */
 #endif
-#define ARM_TRAY_PLACE_Z_CDEG    (-8100L)  /*900-1mm´Ö¼Ó¹¤ËÉ¼Ð×¦·ÅÖÃ release 6 mm below the upper origin */
-#define ARM_TRAY_PICK_Z_CDEG     (-20700L) /* pickup height from the upper origin *///¶æÅÌ×¥ÏÂ½µ¾àÀë900-1mm
+#define ARM_TRAY_PLACE_Z_CDEG    (-8100L)  /*900-1mmç²—åŠ å·¥æ¾å¤¹çˆªæ”¾ç½® release 6 mm below the upper origin */
+#define ARM_TRAY_PICK_Z_CDEG     (-20700L) /* pickup height from the upper origin *///èˆµç›˜æŠ“ä¸‹é™è·ç¦»900-1mm
 #define ARM_PROCESSING_PLACE_REACH_CLAMP_CDEG 800L /* clamp up to about 2.5 mm beyond the forward limit */
+#ifndef ARM_WORK_PLACE_MIN_Z_CDEG
+#define ARM_WORK_PLACE_MIN_Z_CDEG (-134100L) /* 149 mm down at 900 motor cdeg/mm */
+#endif
+#if ARM_WORK_PLACE_MIN_Z_CDEG > ARM_Z_MAX_CDEG
+#error ARM_WORK_PLACE_Z_above_work_origin
+#endif
 #if ARM_TRAY_ENABLED
 /* Only the fixed tray approach uses this extended positive yaw range. */
 #define ARM_YAW_TRAVEL_MAX_CDEG  49000L

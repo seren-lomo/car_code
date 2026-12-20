@@ -90,6 +90,21 @@ class RouteTests(unittest.TestCase):
             dll.test_finish(f, l, t)
         self.fail('route did not settle')
 
+    def test_display_task(self):
+        payload = struct.pack('<I', 1) + b'156+123+516+231'
+        self.upload()
+        self.request(0x34, payload, 7)
+        self.start()
+        self.request(0x34, payload[:-1], 2)
+        self.request(0x34, struct.pack('<I', 2) + payload[4:], 6)
+        for code in (b'116+123+516+231', b'156+123+416+231', b'156+113+516+231', b'156-123+516+231'):
+            self.request(0x34, payload[:4] + code, 4)
+        self.request(0x34, payload)
+        self.request(0x34, payload)
+        self.request(0x34, payload[:4] + b'156+123+516+321', 8)
+        self.request(0x35, struct.pack('<IBB', 1, 0, 0))
+        self.request(0x35, struct.pack('<IBB', 1, 1, 0), 4)
+
     def test_return_can_drive_while_arm_parks(self):
         dll.test_control(8, 0)
         self.upload(route([(0, 0, 0, 107), (150, 0, 0, 108)]))

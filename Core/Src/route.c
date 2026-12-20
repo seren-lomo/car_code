@@ -8,14 +8,16 @@
 
 #define FRAME_BYTES (ROUTE_MAX_PAYLOAD + 10U)
 #define PARTIAL_TIMEOUT_MS 500U
-#define TYPE_UPLOAD 0x10U//½ÓÊÕÉÏÎ»»úÏÂ·¢µÄĞèÅ£Å¦Ô¼±ÈĞÂÂ·Ïß¡£
-#define TYPE_START 0x11U//ÉÏÎ»»úÔ¶³ÌÒ£¿Ø·¢³µ/Í£³µ
+#define TYPE_UPLOAD 0x10U//æ¥æ”¶ä¸Šä½æœºä¸‹å‘çš„éœ€ç‰›çº½çº¦æ¯”æ–°è·¯çº¿ã€‚
+#define TYPE_START 0x11U//ä¸Šä½æœºè¿œç¨‹é¥æ§å‘è½¦/åœè½¦
 #define TYPE_STOP 0x12U
 #define TYPE_WORK_DONE 0x13U
 #define TYPE_STATUS 0x14U
 #define TYPE_AREA_ACK 0x15U
 #define TYPE_UPLOAD_FOR_AREA 0x16U
-#define TYPE_VISION 0x30U//½ÓÊÕÊÓ¾õÄ£¿éÊ¶±ğµ½µÄÄ¿±êÆ«ÒÆÁ¿Êı¾İ¡£
+#define TYPE_TASK_CODE 0x34U
+#define TYPE_CORRECT_COUNTS 0x35U
+#define TYPE_VISION 0x30U//æ¥æ”¶è§†è§‰æ¨¡å—è¯†åˆ«åˆ°çš„ç›®æ ‡åç§»é‡æ•°æ®ã€‚
 #define AREA_RETRY_MS 500U
 #define ROUTE_MOVE_RPM 160U
 #define ROUTE_TURN_RPM 65U
@@ -31,7 +33,7 @@
 #define FINE_TUNE_TURN_RPM 12U
 
 volatile RouteStatus_t route_status;
-volatile RouteConfig_t route_config = {6.0f, 1.5f, 0U};
+volatile RouteConfig_t route_config = {6.0f, 0.8f, 0U};
 volatile RouteVision_t route_vision;
 volatile uint8_t route_continuous_enabled = 1U;
 static uint8_t active_continuous;
@@ -91,7 +93,7 @@ static void body_to_map(float f, float l, float yaw, float *dx, float *dy)
 {
     float s=sine(yaw), c=sine(yaw+90.0f);
     *dx=c*f-s*l; *dy=s*f+c*l;
-}//×ø±êÏµ±ä»»
+}//åæ ‡ç³»å˜æ¢
 
 static float map_heading(float raw_yaw)
 { return wrap(anchor_map_yaw+wrap(raw_yaw-anchor_raw_yaw)*imu_sign); }
@@ -159,15 +161,13 @@ uint8_t Route_IsActive(void)
 
 void Route_ReceiveBytes(const uint8_t *data, uint16_t count)
 {
-    uint32_t key=__get_PRIMASK();
-    __disable_irq(); /* serialize DMA and UART IDLE producers */
+    /* RouteUART serializes the DMA and UART IDLE callbacks. */
     while(count--) {
         uint16_t next=(uint16_t)((rx_head+1U)&(ROUTE_RX_QUEUE_SIZE-1U));
         if(next==rx_tail) { route_status.rx_overflows++; rx_broken=1U; break; }
         rx_queue[rx_head]=*data++; __DMB(); rx_head=next; route_status.rx_bytes++;
     }
     route_status.last_rx_tick=HAL_GetTick();
-    __set_PRIMASK(key);
 }
 void Route_ReceiveFault(void)
 { rx_broken=1U; route_status.rx_faults++; }
@@ -282,6 +282,10 @@ static RouteResult_t load_route(const uint8_t *p, uint16_t length)
     for(i=0U;i<length;i++) saved_route[i]=p[i];
     route_length=length; highest_id=id; have_last_work=0U; route_work_heading_active=0U;
     route_status.route_id=id; route_status.point_count=count; route_status.point_index=0U;
+    route_status.task_code[0]=0;
+    route_status.picks=route_status.places=0U;
+    route_status.counts_confirmed=0U;
+    route_status.confirmed_picks=route_status.confirmed_places=0U;
     route_status.work_id=route_status.phase=route_status.chassis_fault=route_status.fault_address=0U;
     route_status.fault=ROUTE_NO_FAULT;
     route_status.estimated_x_mm=(float)(int32_t)u32(p+8);
@@ -449,6 +453,44 @@ static RouteResult_t vision_message(const uint8_t *p, uint16_t length, uint16_t 
     return ROUTE_OK;
 }
 
+static RouteResult_t display_message(uint8_t type,const uint8_t *p,uint16_t length)
+{
+    uint8_t group,i,colors=0U;
+    if(length!=(type==TYPE_TASK_CODE ? 19U : 6U)) return ROUTE_BAD_LENGTH;
+    if(!route_status.route_id || u32(p)!=route_status.route_id) return ROUTE_BAD_ID;
+    if(!Route_IsActive() && route_status.state!=ROUTE_DONE) return ROUTE_BAD_STATE;
+    p+=4;
+    if(type==TYPE_CORRECT_COUNTS) {
+        if(!route_status.task_code[0]) return ROUTE_BAD_STATE;
+        if(p[0]>route_status.picks || p[1]>route_status.places) return ROUTE_BAD_VALUE;
+        route_status.confirmed_picks=p[0];
+        route_status.confirmed_places=p[1];
+        route_status.counts_confirmed=1U;
+        return ROUTE_OK;
+    }
+    for(group=0U;group<4U;group++) {
+        uint8_t mask=0U;
+        if(group && p[group*4U-1U]!='+') return ROUTE_BAD_VALUE;
+        for(i=0U;i<3U;i++) {
+            uint8_t digit=p[group*4U+i],bit;
+            if(digit<'1' || digit>((group&1U) ? '3' : '6')) return ROUTE_BAD_VALUE;
+            bit=(uint8_t)(1U<<(digit-'1'));
+            if(mask&bit) return ROUTE_BAD_VALUE;
+            mask|=bit;
+        }
+        if(group==0U) colors=mask;
+        if(group==2U && colors!=mask) return ROUTE_BAD_VALUE;
+    }
+    if(route_status.task_code[0]) {
+        for(i=0U;i<15U;i++) if(route_status.task_code[i]!=p[i]) return ROUTE_CONFLICT;
+        return ROUTE_OK;
+    }
+    if(!Route_IsActive()) return ROUTE_BAD_STATE;
+    for(i=0U;i<15U;i++) route_status.task_code[i]=(char)p[i];
+    route_status.task_code[15]=0;
+    return ROUTE_OK;
+}
+
 static void dispatch(void)
 {
     uint8_t type=frame[3];
@@ -461,6 +503,10 @@ static void dispatch(void)
         return;
     }
     switch(type) {
+    case TYPE_TASK_CODE:
+    case TYPE_CORRECT_COUNTS:
+        code=display_message(type,p,length);
+        break;
     case TYPE_TRIM_COMMAND:
 #if CHASSIS_TRIM_ENABLED
         if(motion_inhibit && ChassisTrim_IsActive()) Route_Stop();
@@ -469,7 +515,7 @@ static void dispatch(void)
         code=ROUTE_BAD_STATE;
 #endif
         break;
-    case TYPE_UPLOAD://½ÓÊÕÉÏÎ»»úÏÂ·¢µÄÍêÕûÂ·Ïßº½µãÕóÁĞ
+    case TYPE_UPLOAD://æ¥æ”¶ä¸Šä½æœºä¸‹å‘çš„å®Œæ•´è·¯çº¿èˆªç‚¹é˜µåˆ—
         code=route_start_area.request_id!=0U?ROUTE_BAD_STATE:load_route(p,length);
         break;
     case TYPE_AREA_ACK:
@@ -489,7 +535,7 @@ static void dispatch(void)
             if(code==ROUTE_OK) route_start_area.pending=0U;
         }
         break;
-    case TYPE_START://Æô¶¯Ñ­¼£ÈÎÎñ
+    case TYPE_START://å¯åŠ¨å¾ªè¿¹ä»»åŠ¡
 			code=length==4U ? Route_Start(u32(p)) : ROUTE_BAD_LENGTH; break;
     case TYPE_STOP:
         if(length!=4U) code=ROUTE_BAD_LENGTH;
@@ -503,7 +549,7 @@ static void dispatch(void)
         break;
     case TYPE_STATUS: code=length==0U?ROUTE_OK:ROUTE_BAD_LENGTH; 
 		    break;
-    case TYPE_VISION: //±£´æÊÓ¾õ·´À¡µÄÄ¿±ê X¡¢Y¡¢Yaw Æ«ÒÆÁ¿²¢´¥·¢»Øµ÷
+    case TYPE_VISION: //ä¿å­˜è§†è§‰åé¦ˆçš„ç›®æ ‡ Xã€Yã€Yaw åç§»é‡å¹¶è§¦å‘å›è°ƒ
         code=vision_message(p,length,sequence);
         break;
     default: code=Route_OnAuxCommand(type,p,length); break;
@@ -540,7 +586,7 @@ static void parse_byte(uint8_t b)
     }
 }
 
-static void update_leg_pose(void)//ÍÆËãº½¼£
+static void update_leg_pose(void)//æ¨ç®—èˆªè¿¹
 {
     float dx,dy,yaw=leg_yaw;
     if(route_status.phase==1U || route_status.phase==6U) yaw=wrap(yaw+chassis_heading.turned_deg*0.5f);
@@ -664,11 +710,11 @@ static void execute(void)//
         else if(route_status.phase==ROUTE_PHASE_FINE_TUNE) execute_fine_tune();
         return;
     }
-    if(!IMU_GetData(&imu)) {
+    if(IMU_GetData(&imu)) route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
+    else if(route_status.phase!=5U) {
         route_fail(ROUTE_IMU_LOST); return;
     }
     if(chassis_heading_config.imu_yaw_sign!=imu_sign) { route_fail(ROUTE_START_FAILED); return; }
-    route_status.map_yaw_deg=map_heading(imu.angle_deg[2]);
     if(route_status.phase!=0U) {
         Chassis_Task();
         if(route_status.phase==5U) {
@@ -682,7 +728,11 @@ static void execute(void)//
             route_status.target_x_mm=(float)goal.x_mm; route_status.target_y_mm=(float)goal.y_mm;
             route_status.target_yaw_deg=navigation_yaw(&goal);
         }
-        if(chassis_motion.state==CHASSIS_FAULT) { route_fail(ROUTE_CHASSIS_FAULT); return; }
+        if(chassis_motion.state==CHASSIS_FAULT) {
+            route_fail(route_status.phase==5U && chassis_motion.fault==CHASSIS_IMU_OFFLINE ?
+                       ROUTE_IMU_LOST : ROUTE_CHASSIS_FAULT);
+            return;
+        }
         if(chassis_motion.state==CHASSIS_STOPPED) { Route_Stop(); return; }
         if(chassis_motion.state!=CHASSIS_DONE) return;
         if(route_status.phase!=5U) update_leg_pose();
@@ -710,7 +760,7 @@ static void execute(void)//
             if(result!=CHASSIS_OK) route_fail(ROUTE_START_FAILED);
             return;
         }
-        if(goal.work_id==ROUTE_WORK_HOME && Route_AuxIsBusy()) return;
+        if(Route_AuxIsBusy()) return;
         travel_yaw=work_target_yaw;
         route_status.work_id=goal.work_id; route_status.phase=4U;
         route_status.state=ROUTE_WAIT_WORK; work_started=HAL_GetTick();
@@ -726,7 +776,7 @@ static void execute(void)//
         route_status.phase=1U; result=Chassis_TurnRelative(yaw_error,goal.turn_rpm);
     } else {
         if(dx*dx+dy*dy<=active_config.position_tolerance_mm*active_config.position_tolerance_mm) {
-            if(goal.work_id==ROUTE_WORK_HOME && Route_AuxIsBusy()) return;
+            if((goal.flags&ROUTE_POINT_WORK)!=0U && Route_AuxIsBusy()) return;
             event(3U);
             if((goal.flags&ROUTE_POINT_WORK)!=0U) {
                 route_status.work_id=goal.work_id; route_status.phase=4U;
@@ -759,7 +809,7 @@ static void execute(void)//
     if(result!=CHASSIS_OK) route_fail(ROUTE_START_FAILED);
 }
 
-void Route_Task(void)//´Ó rx_queue ÖĞ°ÑĞÂ×Ö½Ú¶Á³ö£¬ËÍÈë parse_byte º¯Êı
+void Route_Task(void)//ä» rx_queue ä¸­æŠŠæ–°å­—èŠ‚è¯»å‡ºï¼Œé€å…¥ parse_byte å‡½æ•°
 {
     uint16_t budget;
     uint32_t key=__get_PRIMASK();

@@ -10,10 +10,10 @@ void *memset(void *out, int c, unsigned long long n)
 void *memcpy(void *out, const void *in, unsigned long long n)
 { unsigned char *p=out; const unsigned char *q=in; while(n--) *p++=*q++; return out; }
 
-UART_HandleTypeDef huart5;
+static USART_TypeDef uart5_regs = {0U, 0U, USART_CR1_UE | USART_CR1_RE, 0U};
+UART_HandleTypeDef huart5 = {&uart5_regs};
 volatile MotorFeedback_t motor_feedback[5];
 volatile HAL_StatusTypeDef can_last_tx_status;
-static uint8_t *rx_destination;
 static uint32_t tick, primask, key_level=1U;
 static uint32_t stops, syncs, velocity_commands, position_commands, max_command;
 static uint32_t invalid_batches, missing_function, missing_address, tx_fail_function;
@@ -50,12 +50,6 @@ void __set_PRIMASK(uint32_t p) { primask=p; }
 void __DMB(void) {}
 uint32_t HAL_GPIO_ReadPin(void *port, uint32_t pin)
 { (void)port; (void)pin; return key_level; }
-HAL_StatusTypeDef HAL_UART_Receive_IT(UART_HandleTypeDef *u, uint8_t *p, uint16_t n)
-{
-    if (u!=&huart5 || n!=1) return HAL_ERROR;
-    if (u->RxState!=HAL_UART_STATE_READY) return HAL_BUSY;
-    rx_destination=p; u->RxState=HAL_UART_STATE_BUSY_RX; return HAL_OK;
-}
 static void sensor_frame(void)
 {
     uint8_t f[11]={0x55,0x53,0,0,0,0,0,0,0,0,0}, i;
@@ -63,8 +57,9 @@ static void sensor_frame(void)
     f[6]=(uint8_t)raw; f[7]=(uint8_t)((uint16_t)raw>>8);
     for(i=0;i<10;i++) f[10]=(uint8_t)(f[10]+f[i]);
     for(i=0;i<11;i++) {
-        *rx_destination=f[i]; huart5.RxState=HAL_UART_STATE_READY;
-        IMU_UART_RxCpltCallback(&huart5);
+        uart5_regs.DR=f[i];
+        uart5_regs.SR=USART_SR_RXNE;
+        IMU_UART_IRQHandler();
     }
     IMU_Task();
 }
@@ -194,6 +189,7 @@ __declspec(dllexport) void plant_control(uint32_t kind, float value)
     else if(kind==10) world_y=value;
     else if(kind==11) route_work_heading_config.enabled=(uint8_t)value;
     else if(kind==12) route_continuous_enabled=(uint8_t)value;
+    else if(kind==13) sensor_enabled=1;
 }
 __declspec(dllexport) uint32_t plant_get(uint32_t k)
 {
@@ -273,9 +269,9 @@ __declspec(dllexport) int run_case(int test)
         CHECK(chassis_motion.fault==CHASSIS_IMU_OFFLINE && !velocity_commands,72);
     } else if(test==8) {
         CHECK(Chassis_MoveForwardHold(500,20)==0,81); advance(500,0);
-        sensor_enabled=0; t=tick; advance(210,0);
+        sensor_enabled=0; t=tick; advance(IMU_TIMEOUT_MS+10U,0);
         CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==7,82);
-        CHECK(!queued_mask && stops>=8 && tick-t==210,83);
+        CHECK(!queued_mask && stops>=8 && tick-t==IMU_TIMEOUT_MS+10U,83);
     } else if(test==9 || test==10 || test==20) {
         if(test==20) { /* Stale preexisting counts must not satisfy a new read. */
             motor_feedback[1].position_count=123;
@@ -427,7 +423,7 @@ __declspec(dllexport) int run_case(int test)
         CHECK(chassis_motion.state==CHASSIS_STOPPED && syncs==before && !queued_mask,362);
     } else if(test==37) {
         CHECK(Chassis_TurnRelative(90,20)==0,371);
-        advance(1000,0); sensor_enabled=0; advance(220,0);
+        advance(1000,0); sensor_enabled=0; advance(IMU_TIMEOUT_MS+10U,0);
         CHECK(chassis_motion.fault==CHASSIS_IMU_OFFLINE && stops>=8,372);
     } else if(test==38) {
         chassis_heading_config.imu_yaw_sign=-1;
@@ -486,7 +482,9 @@ __declspec(dllexport) int run_case(int test)
         CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==8,462);
         CHECK(chassis_heading.turned_deg < -20 && chassis_heading.remaining_turn_deg>110,463);
     } else if(test>=47 && test<=50) {
-        float deadline_distance=test==48 ? 50.0f : 12.0f;
+        /* Keep the stalled fixture below the wheel-stall command threshold so
+         * it exercises the path deadline instead of the earlier stall guard. */
+        float deadline_distance=test==48 ? 50.0f : (test==49 ? 6.0f : 12.0f);
         CHECK(Chassis_PathBuild(),470);
         if(test==50) CHECK(Chassis_PathAppend(150,0,30,0),471);
         CHECK(Chassis_PathAppend(500,0,30,1),472);
@@ -518,6 +516,14 @@ __declspec(dllexport) int run_case(int test)
                 CHECK(chassis_motion.state==CHASSIS_FAULT && chassis_motion.fault==CHASSIS_MOVE_TIMEOUT,481);
             }
         }
+    } else if(test==51) {
+        float f,l;
+        CHECK(Chassis_PathBuild() && Chassis_PathAppend(500,0,30,1),511);
+        chassis_heading_config.distance_kp=0.01f;
+        CHECK(Chassis_PathStart()==CHASSIS_OK,512);
+        CHECK(!Chassis_PathCompute(500.0f,3.2f,50U,&f,&l),513);
+        CHECK(af(f)<0.01f && l<=-1.99f,514);
+        CHECK(Chassis_PathCompute(500.0f,2.9f,50U,&f,&l) && f==0.0f && l==0.0f,515);
     } else return 999;
     result_distance=chassis_heading.traveled_mm;
     result_yaw=chassis_heading.yaw_error_deg;

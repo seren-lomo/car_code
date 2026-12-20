@@ -50,6 +50,8 @@ typedef struct {
     uint32_t last_rx_tick;
     float estimated_x_mm, estimated_y_mm, map_yaw_deg;
     float target_x_mm, target_y_mm, target_yaw_deg;//当前点应去哪里
+    char task_code[16];
+    uint8_t picks, places, confirmed_picks, confirmed_places, counts_confirmed;
 } RouteStatus_t;
 
 typedef struct {
@@ -106,7 +108,7 @@ RouteResult_t Route_Start(uint32_t route_id);
 RouteResult_t Route_CompleteWork(uint32_t route_id, uint16_t point_index, uint8_t success);
 uint8_t Route_CanReturnWhileParking(void); /* Only travel/home points may follow. */
 
-/* ISR producer (or serialized test input) -> RobotTask consumer. */
+/* Serialized ISR producer (or test input) -> RobotTask consumer. */
 void Route_ReceiveBytes(const uint8_t *data, uint16_t count);
 void Route_ReceiveFault(void);
 uint16_t Route_CRC16(const uint8_t *data, uint16_t count);

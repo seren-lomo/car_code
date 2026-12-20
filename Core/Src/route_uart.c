@@ -5,6 +5,8 @@
 #define TX_SLOTS 16U
 #define TX_BYTES 64U
 #define TX_TIMEOUT_MS 100U
+/* UART4 RX DMA uses priority 5, UART4 uses 6, and IMU UART5 uses 2. */
+#define ROUTE_RX_BASEPRI (5U << (8U - __NVIC_PRIO_BITS))
 volatile RouteUARTDebug_t route_uart_debug;
 static UART_HandleTypeDef *port;
 static uint8_t rx_dma[RX_SIZE], tx_data[TX_SLOTS][TX_BYTES];
@@ -16,11 +18,11 @@ static uint32_t tx_started, retry_tick;
 static HAL_StatusTypeDef start_rx(void)
 {
     HAL_StatusTypeDef status;
-    uint32_t key=__get_PRIMASK();
-    __disable_irq();
+    uint32_t key=__get_BASEPRI();
+    __set_BASEPRI_MAX(ROUTE_RX_BASEPRI);
     rx_position=0U;
     status=HAL_UARTEx_ReceiveToIdle_DMA(port,rx_dma,RX_SIZE);
-    __set_PRIMASK(key);
+    __set_BASEPRI(key);
     return status;
 }
 HAL_StatusTypeDef RouteUART_Init(UART_HandleTypeDef *uart)
@@ -43,7 +45,8 @@ void RouteUART_RxEventCallback(UART_HandleTypeDef *uart, uint16_t position)
     uint32_t key;
     (void)position;
     if(uart!=port || !route_uart_debug.enabled) return;
-    key=__get_PRIMASK(); __disable_irq();
+    key=__get_BASEPRI();
+    __set_BASEPRI_MAX(ROUTE_RX_BASEPRI);
     if(!rx_restart) {
         /* Read the current DMA cursor. A pending lower-priority IDLE callback
          * can carry an older Size than a DMA callback that already ran. */
@@ -57,7 +60,7 @@ void RouteUART_RxEventCallback(UART_HandleTypeDef *uart, uint16_t position)
         rx_position=current;
         route_uart_debug.rx_events++;
     }
-    __set_PRIMASK(key);
+    __set_BASEPRI(key);
 }
 void RouteUART_ErrorCallback(UART_HandleTypeDef *uart)
 {

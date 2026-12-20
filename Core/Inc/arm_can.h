@@ -44,6 +44,7 @@ typedef struct {
     uint8_t tx_length, tx_raw[13], rx_length, rx_raw[16];
     uint8_t fault_code, fault_stage, fault_function, fault_flags, fault_status;
     int16_t fault_speed_rpm;
+    uint32_t reach_corrections;
 } ArmCANDiag_t;
 extern volatile ArmCANDiag_t arm_can_diag[ARM_AXIS_COUNT];
 
@@ -63,6 +64,8 @@ uint8_t ArmCAN_RecordOrigin(uint8_t axis); /* F3 enable, then verify stopped */
 uint8_t ArmCAN_Move(uint8_t axis, int32_t motor_cdeg);
 /* Override this move's completion tolerance only. Zero uses the axis default. */
 uint8_t ArmCAN_MoveWithTolerance(uint8_t axis, int32_t motor_cdeg, uint16_t tolerance_cdeg);
+/* Tray pickup reach only: allow one slow correction before reporting a timeout. */
+uint8_t ArmCAN_MoveTrayPickupReach(int32_t motor_cdeg);
 /* Check position feedback against the axis default. */
 uint8_t ArmCAN_PositionWithinTolerance(uint8_t axis, int32_t motor_cdeg);
 uint8_t ArmCAN_PositionWithinCustomTolerance(uint8_t i, int32_t target, uint16_t tolerance_cdeg);

@@ -3,16 +3,18 @@
 
 #define RX_SIZE 512U
 #define RX_MASK (RX_SIZE - 1U)
+#define RX_UART_GAP 0x100U
 #define FRAME_SIZE 11U
 #define YAW_SAMPLE_COUNT 8U
+#define IMU_UART_ERRORS (USART_SR_PE | USART_SR_FE | USART_SR_NE | USART_SR_ORE)
 
 volatile IMU_Data_t imu_data;
 volatile IMU_Debug_t imu_debug;
 volatile uint8_t imu_zero_request;
 
-static uint8_t rx_byte;
-static uint8_t rx_queue[RX_SIZE];
+static uint16_t rx_queue[RX_SIZE];
 static uint32_t rx_ticks[RX_SIZE];
+static uint32_t parsed_uart_errors;
 static volatile uint16_t rx_head, rx_tail;
 static volatile uint8_t rx_fault;
 static uint8_t initialized;
@@ -35,14 +37,6 @@ static int16_t frame_i16(uint8_t offset)
                      ((uint16_t)frame[offset + 1U] << 8));
 }
 
-static void arm_rx(void)
-{
-    if (HAL_UART_Receive_IT(&huart5, &rx_byte, 1U) != HAL_OK) {
-        imu_debug.rearm_errors++;
-        rx_fault = 1U;
-    }
-}
-
 HAL_StatusTypeDef IMU_Init(void)
 {
     /* No baud scan, EEPROM writes, calibration, or timer initialization. */
@@ -51,24 +45,44 @@ HAL_StatusTypeDef IMU_Init(void)
     imu_data = empty_data;
     imu_debug = empty_debug;
     rx_head = rx_tail = 0U;
+    parsed_uart_errors = 0U;
     rx_fault = frame_used = have_previous = 0U;
     yaw_sample_next = yaw_sample_count = 0U;
     yaw_zero = previous_yaw = 0.0f;
     imu_zero_request = 0U;
+    initialized = 0U;
+    if (huart5.Instance == 0 ||
+        (huart5.Instance->CR1 & (USART_CR1_RE | USART_CR1_UE)) != (USART_CR1_RE | USART_CR1_UE)) {
+        imu_debug.init_status = HAL_ERROR;
+        return HAL_ERROR;
+    }
+    /* Clear any bytes or errors left since UART5 was enabled. */
+    (void)huart5.Instance->SR;
+    (void)huart5.Instance->DR;
     initialized = 1U;
-    imu_debug.init_status = HAL_UART_Receive_IT(&huart5, &rx_byte, 1U);
-    if (imu_debug.init_status != HAL_OK) imu_debug.rearm_errors++;
-    return imu_debug.init_status;
+    huart5.Instance->CR3 |= USART_CR3_EIE;
+    huart5.Instance->CR1 |= USART_CR1_RXNEIE;
+    return HAL_OK;
 }
 
-void IMU_UART_RxCpltCallback(UART_HandleTypeDef *uart)
+void IMU_UART_IRQHandler(void)
 {
-    uint8_t byte;
+    uint32_t status;
+    uint16_t entry;
     uint16_t head, next;
-    if (uart != &huart5 || !initialized) return;
-    byte = rx_byte;
-    arm_rx();
-    imu_debug.rx_bytes++;
+    if (!initialized) return;
+    status = huart5.Instance->SR;
+    if ((status & (USART_SR_RXNE | IMU_UART_ERRORS)) == 0U) return;
+    /* SR then DR clears RXNE and receive errors without ending reception. */
+    entry = (uint8_t)huart5.Instance->DR;
+    imu_debug.rx_bytes += (status & USART_SR_RXNE) != 0U;
+    if (status & IMU_UART_ERRORS) {
+        imu_debug.uart_errors++;
+        imu_debug.last_uart_error = status & IMU_UART_ERRORS;
+        imu_debug.last_uart_error_tick = HAL_GetTick();
+        /* Preserve valid frames already queued on either side of the error. */
+        entry = RX_UART_GAP;
+    }
     head = rx_head;
     next = (uint16_t)((head + 1U) & RX_MASK);
     if (next == rx_tail) {
@@ -76,20 +90,10 @@ void IMU_UART_RxCpltCallback(UART_HandleTypeDef *uart)
         rx_fault = 1U;
         return;
     }
-    rx_queue[head] = byte;
+    rx_queue[head] = entry;
     rx_ticks[head] = HAL_GetTick();
     __DMB();
     rx_head = next;
-}
-
-void IMU_UART_ErrorCallback(UART_HandleTypeDef *uart)
-{
-    if (uart != &huart5 || !initialized) return;
-    imu_debug.uart_errors++;
-    imu_debug.last_uart_error = uart->ErrorCode;
-    rx_fault = 1U;
-    /* HAL ends reception on ORE; for FE/NE/PE it may still be receiving. */
-    if (uart->RxState == HAL_UART_STATE_READY) arm_rx();
 }
 
 static void accept_frame(uint32_t tick)
@@ -108,8 +112,9 @@ static void accept_frame(uint32_t tick)
         imu_data.valid_mask |= IMU_VALID_GYRO;
     } else if (frame[1] == 0x53U) {
         float yaw, relative;
-        uint8_t continuous = have_previous &&
-            ((uint32_t)(tick - imu_data.angle_tick) <= IMU_TIMEOUT_MS);
+        const uint32_t gap = tick - imu_data.angle_tick;
+        const uint8_t continuous = have_previous && gap <= IMU_TIMEOUT_MS;
+        if (have_previous && gap > imu_debug.max_angle_gap_ms) imu_debug.max_angle_gap_ms = gap;
         for (axis = 0U; axis < 3U; axis++)
             imu_data.angle_deg[axis] = frame_i16((uint8_t)(2U + axis * 2U)) * (180.0f / 32768.0f);
         yaw = imu_data.angle_deg[2];
@@ -164,37 +169,40 @@ void IMU_Task(void)
     if (!initialized) return;
     /* Bound each call so this task also has time for other communication. */
     for (processed = 0U; processed < RX_SIZE; processed++) {
-        uint8_t byte, fault;
+        uint8_t fault;
         uint32_t tick;
-        uint16_t tail;
+        uint16_t tail, entry;
         key = __get_PRIMASK();
         __disable_irq();
         fault = rx_fault;
         if (fault) {
             rx_tail = rx_head;
             rx_fault = 0U;
+            parsed_uart_errors = imu_debug.uart_errors;
         }
         tail = rx_tail;
         if (tail == rx_head) {
             __set_PRIMASK(key);
             if (fault) {
-                frame_used = have_previous = 0U;
+                /* Flush only the partial frame and average window; keep the
+                 * last valid angle so one transient UART glitch does not
+                 * emergency-stop the chassis. Real disconnects still trip
+                 * IMU_TIMEOUT_MS. */
+                frame_used = 0U;
                 yaw_sample_count = 0U;
-                imu_data.valid_mask = 0U;
             }
             break;
         }
-        byte = rx_queue[tail];
+        entry = rx_queue[tail];
         tick = rx_ticks[tail];
         rx_tail = (uint16_t)((tail + 1U) & RX_MASK);
         __set_PRIMASK(key);
-        parse_byte(byte, tick);
+        if (entry == RX_UART_GAP) {
+            frame_used = yaw_sample_count = 0U;
+            parsed_uart_errors++;
+        } else parse_byte((uint8_t)entry, tick);
     }
-    key = __get_PRIMASK();
-    __disable_irq();
-    if (huart5.RxState == HAL_UART_STATE_READY) arm_rx();
-    __set_PRIMASK(key);
-    imu_data.online = (!rx_fault && (imu_data.valid_mask & IMU_VALID_ANGLE) != 0U &&
+    imu_data.online = ((imu_data.valid_mask & IMU_VALID_ANGLE) != 0U &&
         (uint32_t)(HAL_GetTick() - imu_data.angle_tick) <= IMU_TIMEOUT_MS) ? 1U : 0U;
 }
 
@@ -205,7 +213,7 @@ uint8_t IMU_GetData(IMU_Data_t *out)
     key = __get_PRIMASK();
     __disable_irq();
     *out = imu_data;
-    out->online = !rx_fault && ((out->valid_mask & IMU_VALID_ANGLE) != 0U) &&
+    out->online = ((out->valid_mask & IMU_VALID_ANGLE) != 0U) &&
         ((uint32_t)(HAL_GetTick() - out->angle_tick) <= IMU_TIMEOUT_MS);
     __set_PRIMASK(key);
     return out->online;
@@ -219,7 +227,7 @@ uint8_t IMU_GetAveragedRawYaw(float *out_yaw_deg)
     if (out_yaw_deg == 0) return 0U;
     key = __get_PRIMASK();
     __disable_irq();
-    if (rx_fault || yaw_sample_count != YAW_SAMPLE_COUNT ||
+    if (rx_fault || parsed_uart_errors != imu_debug.uart_errors || yaw_sample_count != YAW_SAMPLE_COUNT ||
         (uint32_t)(HAL_GetTick() - imu_data.angle_tick) > IMU_TIMEOUT_MS) {
         __set_PRIMASK(key);
         return 0U;

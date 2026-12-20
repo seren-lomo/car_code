@@ -26,7 +26,7 @@ volatile uint32_t key0_level, key0_press_count;
 static uint8_t key_levels[2]={1,1};
 static DMA_HandleTypeDef dma;
 static UART_HandleTypeDef uart;
-static uint32_t tick, mask, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, tx_hang;
+static uint32_t tick, mask, basepri, stops, motions, rx_pos, tx_used, tx_fail, rx_fail, tx_hang;
 static uint8_t *rx_dest, online;
 static uint16_t rx_size;
 static float raw_yaw, average_raw_yaw, amount, xy_left;
@@ -39,6 +39,9 @@ uint32_t __get_PRIMASK(void) { return mask; }
 void __disable_irq(void) { mask=1; }
 void __set_PRIMASK(uint32_t value) { mask=value; }
 void __DMB(void) {}
+uint32_t __get_BASEPRI(void) { return basepri; }
+void __set_BASEPRI(uint32_t value) { basepri=value; }
+void __set_BASEPRI_MAX(uint32_t value) { if(!basepri || value<basepri) basepri=value; }
 uint32_t HAL_GPIO_ReadPin(void *port, uint32_t pin)
 { (void)pin; return key_levels[port==GPIOC?0:1]; }
 HAL_StatusTypeDef HAL_UARTEx_ReceiveToIdle_DMA(UART_HandleTypeDef *u, uint8_t *p, uint16_t n)
@@ -107,7 +110,7 @@ EX void test_init(void)
 {
     RouteUARTDebug_t d={0}; ChassisMotion_t m={0};
     route_uart_debug=d; chassis_motion=m;
-    tick=mask=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
+    tick=mask=basepri=stops=motions=tx_used=tx_fail=rx_fail=tx_hang=0;
     online=1; raw_yaw=0; action=fine_tune_result=0; amount=0;
     motion_rpm=0;
     have_average_raw_yaw=aux_busy=0U;

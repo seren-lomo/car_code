@@ -256,10 +256,11 @@ void HAL_UART_MspInit(UART_HandleTypeDef* uartHandle)
     HAL_GPIO_Init(GPIOD, &GPIO_InitStruct);
 
     /* UART5 interrupt Init */
-    HAL_NVIC_SetPriority(UART5_IRQn, 6, 0);
+    HAL_NVIC_SetPriority(UART5_IRQn, 2, 0);
     HAL_NVIC_EnableIRQ(UART5_IRQn);
   /* USER CODE BEGIN UART5_MspInit 1 */
-
+    /* Keep UART5 above CAN/DMA/FreeRTOS syscall priority (5) to prevent ORE. */
+    HAL_NVIC_SetPriority(UART5_IRQn, 2, 0);
   /* USER CODE END UART5_MspInit 1 */
   }
   else if(uartHandle->Instance==USART1)
@@ -525,14 +526,8 @@ void HAL_UART_MspDeInit(UART_HandleTypeDef* uartHandle)
 }
 
 /* USER CODE BEGIN 1 */
-void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
-{
-  IMU_UART_RxCpltCallback(huart);
-}
-
 void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
 {
-  IMU_UART_ErrorCallback(huart);
   RouteUART_ErrorCallback(huart);
 }
 

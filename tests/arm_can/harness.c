@@ -3,6 +3,8 @@ CAN_HandleTypeDef hcan={0};
 volatile HAL_StatusTypeDef can_last_tx_status=HAL_OK;
 static uint32_t tick,mask,tx_count,stop_count,move_count;
 static uint32_t position_queries,last_move_pulses;
+static uint16_t reach_short_counts,last_move_rpm;
+static uint8_t reach_short_attempts;
 static uint8_t response[3][8],response_n[3];
 static uint32_t response_at[3];
 static int32_t pos[3],target[3];
@@ -40,7 +42,14 @@ void can_SendCmd(volatile uint8_t *f,uint8_t n)
         move_count++;
         pulses=((uint32_t)f[6]<<24)|((uint32_t)f[7]<<16)|((uint32_t)f[8]<<8)|f[9];
         last_move_pulses=pulses;
+        last_move_rpm=(uint16_t)(((uint16_t)f[3]<<8)|f[4]);
         target[i]=pos[i]+(f[2]?-1:1)*(int32_t)(pulses*65536U/3200U);moving[i]=1;
+        if(i==ARM_REACH && reach_short_attempts) {
+            uint32_t travel=pulses*65536U/3200U;
+            reach_short_attempts--;
+            if(travel>reach_short_counts) target[i]+=(f[2]?1:-1)*reach_short_counts;
+            else target[i]=pos[i];
+        }
     }
     if(function==0x36) {
         position_queries++;
@@ -253,6 +262,20 @@ int run_case(uint32_t test)
             CHECK(!ArmCAN_Busy() && arm_motor_status[ARM_YAW].state==ARM_MOTOR_DONE &&
                   arm_motor_status[ARM_REACH].state==ARM_MOTOR_DONE && move_count==3U && !stop_count,283);
         }
+    } else if(test>=29 && test<=32) {
+        CHECK(home(ARM_REACH),290);
+        arm_motor_config[ARM_REACH].rpm=85U;
+        reach_short_counts=test==30 ? 1200U : 952U; /* 952 counts is about 523 cdeg. */
+        reach_short_attempts=test==31 ? 2U : 1U;
+        CHECK(test==32 ? ArmCAN_Move(ARM_REACH,-5000) : ArmCAN_MoveTrayPickupReach(-5000),291);
+        step(6000);
+        if(test==29 || test==31) {
+            CHECK(move_count==2U && arm_can_diag[ARM_REACH].reach_corrections==1U && last_move_rpm==15U,292);
+        } else CHECK(move_count==1U && !arm_can_diag[ARM_REACH].reach_corrections,293);
+        if(test==29) {
+            CHECK(arm_motor_status[ARM_REACH].state==ARM_MOTOR_DONE && !stop_count &&
+                  ArmCAN_PositionWithinTolerance(ARM_REACH,-5000),294);
+        } else CHECK(arm_motor_status[ARM_REACH].fault==ARM_MOTOR_TIMEOUT && stop_count==1U,295);
     } else return 999;
     return 0;
 }

@@ -85,6 +85,7 @@ def run(name):
                           (0, 310, 120, 0), (0, 320, 120, 0), (0, 600, 20, 1)],
             'stop': [(0, 1000, 100, 0), (500, 1000, 20, 1)],
             'imu_lost': [(0, 1000, 100, 0), (500, 1000, 20, 1)],
+            'imu_recovered': [(0, 1000, 100, 0), (500, 1000, 20, 1)],
             'feedback_lost': [(0, 1000, 100, 0), (500, 1000, 20, 1)],
             'yaw_correction': [(0, 500, 60, 0), (500, 500, 60, 1)],
             'calibration': [(0, 500, 60, 0), (500, 500, 60, 1)],
@@ -162,6 +163,28 @@ def run(name):
         before=lib.plant_get(14);lib.plant_step(2000)
         assert before==lib.plant_get(14)
         print(name+': PASS, alignment cancelled without announcing work')
+        return
+    if name == 'imu_recovered':
+        lib.plant_step(1500)
+        assert lib.plant_get(9) == 5 and lib.plant_float(2) > 5
+        lib.plant_control(2, 0)
+        lib.plant_step(370)
+        synced = lib.plant_get(14)
+        assert lib.plant_get(0) == 2 and lib.plant_float(2) == 0 and not lib.plant_get(11)
+        lib.plant_step(230)
+        assert lib.plant_get(14) == synced
+        lib.plant_control(13, 0)
+        lib.plant_step(200)
+        assert lib.plant_get(14) > synced and lib.plant_get(2) == 0
+        for _ in range(3000):
+            if lib.plant_get(0) != 2:
+                break
+            lib.plant_step(10)
+        assert lib.plant_get(0) == 3 and lib.plant_get(1) == 1, (name, lib.plant_get(2), lib.plant_get(3))
+        assert abs(lib.plant_float(3) - 500) <= 6 and abs(lib.plant_float(4) - 1000) <= 6
+        send(P.WORK_DONE, struct.pack('<IHBB', route_id, 1, 1, 0))
+        assert lib.plant_get(0) == 4
+        print(f'{name}: PASS (paused safely, then resumed to the work station)')
         return
     if name in ('stop', 'imu_lost', 'feedback_lost'):
         lib.plant_step(1500)
@@ -279,7 +302,7 @@ if __name__ == '__main__':
         run(sys.argv[1])
     else:
         for case in (*MAP_HOLD_CASES, 'straight', 'corner', 'reverse', 'duplicate', 'shortfast', 'optimized16',
-                     'stop', 'imu_lost', 'feedback_lost', 'yaw_correction', 'calibration', 'heading_change',
+                     'stop', 'imu_lost', 'imu_recovered', 'feedback_lost', 'yaw_correction', 'calibration', 'heading_change',
                      'work_boundary', 'pass_end', 'shortcorner','mission16','work_turn_stop','work_turn_imu',
                      'work_fine_tune','work_fine_tune_xy'):
             subprocess.run([sys.executable, __file__, case], check=True)

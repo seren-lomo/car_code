@@ -8,6 +8,11 @@
 #define SETTLE_MS 30U
 #define PREMOVE_STILL_WAIT_MS 500U
 #define PREMOVE_STILL_POLL_MS 20U
+#define TRAY_REACH_CORRECTION_MAX_CDEG 600L
+#define TRAY_REACH_CORRECTION_STILL_MS 250U
+#define TRAY_REACH_CORRECTION_RPM 15U
+
+typedef enum { CORRECTION_OFF, CORRECTION_ARMED, CORRECTION_WAIT, CORRECTION_SENT } ReachCorrection_t;
 
 volatile ArmMotorConfig_t arm_motor_config[ARM_AXIS_COUNT] = {
     {0U,0,0,10U,50U,100U}, {0U,0,0,10U,50U,100U}, {0U,0,0,10U,50U,100U}
@@ -22,6 +27,9 @@ typedef struct {
     uint8_t used, waiting, expected, reply, tx_active;
     uint8_t operation, stage, stop_pending, stop_attempts, settling;
     uint32_t sent, started, timeout, polled, settle_tick, rx_tick;
+    uint32_t correction_since;
+    int32_t correction_position;
+    ReachCorrection_t correction;
     int32_t requested;
     ArmMotorConfig_t config;
 } Port;
@@ -238,6 +246,7 @@ static uint8_t begin(uint8_t i, uint8_t operation)
     if(p->rx_fault || p->tx_active) return 0U;
     p->config=arm_motor_config[i];
     p->operation=operation; p->stage=0U; p->settling=0U;
+    p->correction=CORRECTION_OFF;
     p->started=HAL_GetTick(); p->timeout=3000U;
     arm_can_diag[i].fault_code=ARM_MOTOR_OK;
     arm_motor_status[i].state=ARM_MOTOR_BUSY; arm_motor_status[i].fault=ARM_MOTOR_OK;
@@ -301,6 +310,12 @@ uint8_t ArmCAN_MoveWithTolerance(uint8_t i, int32_t target, uint16_t tolerance_c
 }
 uint8_t ArmCAN_Move(uint8_t i, int32_t target)
 { return ArmCAN_MoveWithTolerance(i,target,0U); }
+uint8_t ArmCAN_MoveTrayPickupReach(int32_t target)
+{
+    if(!ArmCAN_Move(ARM_REACH,target)) return 0U;
+    ports[ARM_REACH].correction=CORRECTION_ARMED;
+    return 1U;
+}
 void ArmCAN_StopAll(void)
 {
     uint8_t i;
@@ -316,6 +331,28 @@ void ArmCAN_StopAll(void)
         if(arm_motor_status[i].state!=ARM_MOTOR_FAULT) arm_motor_status[i].state=ARM_MOTOR_STOPPED;
     }
 }
+static uint8_t reach_correction_ready(uint8_t i, uint32_t now)
+{
+    Port *p=&ports[i];
+    const int32_t position=arm_motor_status[i].position_counts;
+    if(p->correction!=CORRECTION_ARMED && p->correction!=CORRECTION_WAIT) return 0U;
+    if(magnitude(arm_motor_status[i].speed_rpm)>1 ||
+       magnitude((int64_t)arm_motor_status[i].target_counts-position)>
+           TRAY_REACH_CORRECTION_MAX_CDEG*65536LL/36000) {
+        p->correction=CORRECTION_ARMED;
+        return 0U;
+    }
+    if(p->correction==CORRECTION_ARMED || !position_within_tolerance(i,p->correction_position,&p->config)) {
+        p->correction=CORRECTION_WAIT;
+        p->correction_position=position;
+        p->correction_since=now;
+        return 0U;
+    }
+    if((uint32_t)(now-p->correction_since)<TRAY_REACH_CORRECTION_STILL_MS) return 0U;
+    p->correction=CORRECTION_SENT;
+    return 1U;
+}
+
 static void advance(uint8_t i)
 {
     Port *p=&ports[i]; uint32_t now=HAL_GetTick(), pulses;
@@ -340,6 +377,8 @@ static void advance(uint8_t i)
         if(query(i,0x35U)) p->stage=4U;
     } else if(p->stage==4U) {
         const int16_t stopped_rpm=p->operation==1U ? 2 : 5;
+        const uint16_t rpm=p->correction==CORRECTION_SENT && p->config.rpm>TRAY_REACH_CORRECTION_RPM ?
+            TRAY_REACH_CORRECTION_RPM : p->config.rpm;
         if(!p->reply || magnitude(arm_motor_status[i].speed_rpm)>stopped_rpm) {
             if((uint32_t)(now-p->started)>=PREMOVE_STILL_WAIT_MS) {
                 fail(i,ARM_MOTOR_FLAGS); return;
@@ -360,15 +399,18 @@ static void advance(uint8_t i)
         }
         delta=(int64_t)arm_motor_status[i].target_counts-arm_motor_status[i].position_counts;
         pulses=(uint32_t)((magnitude(delta)*p->config.pulses_per_rev+32768)/65536);
-        ms=magnitude(delta)*60000/(65536LL*p->config.rpm)*3+3000;
+        ms=magnitude(delta)*60000/(65536LL*rpm)*3+3000;
         if(ms>MOTION_MAX_MS) { fail(i,ARM_MOTOR_CONFIG); return; }
         p->timeout=(uint32_t)ms; p->started=now;
-        p->tx[2]=(uint8_t)(delta<0); p->tx[3]=(uint8_t)(p->config.rpm>>8);
-        p->tx[4]=(uint8_t)p->config.rpm; p->tx[5]=p->config.acceleration;
+        p->tx[2]=(uint8_t)(delta<0); p->tx[3]=(uint8_t)(rpm>>8);
+        p->tx[4]=(uint8_t)rpm; p->tx[5]=p->config.acceleration;
         p->tx[6]=(uint8_t)(pulses>>24); p->tx[7]=(uint8_t)(pulses>>16);
         p->tx[8]=(uint8_t)(pulses>>8); p->tx[9]=(uint8_t)pulses;
         p->tx[10]=2U; p->tx[11]=0U; /* relative CURRENT; execute immediately */
-        if(send(i,0xFDU,13U)) p->stage=5U;
+        if(send(i,0xFDU,13U)) {
+            p->stage=5U;
+            if(p->correction==CORRECTION_SENT) arm_can_diag[i].reach_corrections++;
+        }
     } else if(p->stage==5U && p->reply) { p->stage=6U; p->polled=now-POLL_MS; }
     else if(p->stage==6U && (uint32_t)(now-p->polled)>=POLL_MS) {
         if(query(i,0x3AU)) { p->stage=7U; p->polled=now; }
@@ -380,11 +422,19 @@ static void advance(uint8_t i)
     } else if(p->stage==9U && p->reply) {
         if(position_within_tolerance(i,arm_motor_status[i].target_counts,&p->config) &&
            magnitude(arm_motor_status[i].speed_rpm)<=1) {
+            if(p->correction==CORRECTION_WAIT) p->correction=CORRECTION_ARMED;
             if(!p->settling) { p->settling=1U; p->settle_tick=now; }
             if((uint32_t)(now-p->settle_tick)>=SETTLE_MS) {
                 arm_motor_status[i].state=ARM_MOTOR_DONE; p->operation=0U; return;
             }
-        } else p->settling=0U;
+        } else {
+            p->settling=0U;
+            if(reach_correction_ready(i,now)) {
+                /* Latest position and speed already came from the current poll. */
+                p->stage=4U;
+                return;
+            }
+        }
         p->stage=6U;
     }
 }

@@ -10,7 +10,7 @@ extern "C" {
 /* HWT101: UART5 PC12/TX, PD2/RX, 115200 8N1, normal 0x55 protocol.
  * The sensor must send angle (0x53) frames at >= 10 Hz.
  */
-#define IMU_TIMEOUT_MS 200U
+#define IMU_TIMEOUT_MS 350U
 #define IMU_VALID_ACC   0x01U
 #define IMU_VALID_GYRO  0x02U
 #define IMU_VALID_ANGLE 0x04U
@@ -36,7 +36,8 @@ typedef struct {
     uint32_t overflows;
     uint32_t uart_errors;
     uint32_t last_uart_error;
-    uint32_t rearm_errors;
+    uint32_t last_uart_error_tick;
+    uint32_t max_angle_gap_ms;
     uint32_t continuity_resets;
     HAL_StatusTypeDef init_status;
 } IMU_Debug_t;
@@ -51,8 +52,7 @@ uint8_t IMU_GetData(IMU_Data_t *out); /* Snapshot; returns 1 only for fresh yaw.
 /* Returns 1 after eight consecutive valid yaw frames with a fresh latest sample. */
 uint8_t IMU_GetAveragedRawYaw(float *out_yaw_deg);
 void IMU_ZeroYaw(void);           /* Software zero on next valid angle frame. */
-void IMU_UART_RxCpltCallback(UART_HandleTypeDef *uart);
-void IMU_UART_ErrorCallback(UART_HandleTypeDef *uart);
+void IMU_UART_IRQHandler(void);  /* UART5 interrupt, owns the RX registers. */
 
 /* Compatibility with the imported interface. Units: g, degrees/s, degrees.
  * New code should use IMU_GetData() and check its return value.

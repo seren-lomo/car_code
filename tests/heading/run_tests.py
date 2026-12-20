@@ -21,6 +21,6 @@ if len(sys.argv)>1:
               f'yaw error={yaw:.3f} deg, turned={turned:.2f} deg, t={elapsed} ms)')
     sys.exit(result!=0)
 
-for case in range(1,51):
+for case in range(1,52):
     subprocess.run([sys.executable,__file__,str(case)],check=True)
-print('50/50 heading, distance, turn and path timeout cases passed (simulation, no hardware).')
+print('51/51 heading, distance, turn and path timeout cases passed (simulation, no hardware).')

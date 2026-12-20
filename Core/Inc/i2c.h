@@ -35,12 +35,16 @@ extern "C" {
 extern I2C_HandleTypeDef hi2c1;
 
 /* USER CODE BEGIN Private defines */
+#define TASK_DISPLAY_ADDRESS 0x3CU
+#define TASK_DISPLAY_SH1106 0U
 
 /* USER CODE END Private defines */
 
 void MX_I2C1_Init(void);
 
 /* USER CODE BEGIN Prototypes */
+void TaskDisplay_Update(void);
+extern volatile uint32_t task_display_errors;
 
 /* USER CODE END Prototypes */
 

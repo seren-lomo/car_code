@@ -73,12 +73,16 @@ class ArmStation:
         self.client.arm_pick(*self.context, command_id, self.aligned_id)
         return self.client.wait_arm('WAIT_GRIP', self.context, command_id)
 
-    def lower_for_tray_reload(self, slot, pick_z_deg):
-        """After alignment, use the measured absolute pick Z at the processing slot."""
+    def lower_for_tray_reload(self, slot, pick_z_deg, *, reach_deg=None):
+        """After alignment, use the measured absolute pick Z at the processing slot.
+
+        Pass reach_deg to overlap forward reach with the Z descent above clearance.
+        """
         if self.aligned_id is None:
             raise RuntimeError('Call align() and verify the image first')
         command_id = self._next()
-        self.client.arm_tray_reload_pick(*self.context, command_id, slot, pick_z_deg, self.aligned_id)
+        self.client.arm_tray_reload_pick(*self.context, command_id, slot, pick_z_deg,
+                                         self.aligned_id, reach_deg=reach_deg)
         return self.client.wait_arm('WAIT_GRIP', self.context, command_id)
 
     def lift_after_external_grip_completed(self):

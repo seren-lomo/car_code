@@ -129,6 +129,16 @@ int main(void)
   app_boot_stage = 8;
   HAL_Delay(1000);
   Chassis_DebugInit();
+  {
+    /* Set HWT101 output rate to 100 Hz in RAM (no EEPROM wear; takes effect
+     * when PC12/UART5_TX -> HWT101 RX is wired, harmless if RX is unconnected). */
+    static const uint8_t hwt_unlock[5] = {0xFFU, 0xAAU, 0x69U, 0x88U, 0xB5U};
+    static const uint8_t hwt_100hz[5]  = {0xFFU, 0xAAU, 0x03U, 0x09U, 0x00U};
+    (void)HAL_UART_Transmit(&huart5, (uint8_t *)hwt_unlock, 5U, 20U);
+    HAL_Delay(20);
+    (void)HAL_UART_Transmit(&huart5, (uint8_t *)hwt_100hz, 5U, 20U);
+    HAL_Delay(20);
+  }
   if (IMU_Init() != HAL_OK) Error_Handler();
   chassis_debug.allow_manual_tests = 0;
   chassis_debug.external_owner = 1;
